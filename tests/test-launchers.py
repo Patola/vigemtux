@@ -230,9 +230,11 @@ class Launchers(unittest.TestCase):
         prefix = vigemtux.Prefix.find(str(self.prefix("plain", 1000)))
         self.assertEqual(prefix.users(), [])
         program = self.home / "wine64-preloader"
-        shutil.copy2(shutil.which("sleep"), program)
+        # Not "sleep", which is only a script in some containers.
+        shutil.copy2(os.path.realpath(sys.executable), program)
         for directory, expected in ((prefix.path, 1), (self.home / "usr", 0)):
-            process = subprocess.Popen([program, "60"], env={"WINEPREFIX": f"{directory}/"})
+            process = subprocess.Popen([program, "-c", "import time; time.sleep(60)"],
+                                       env={"WINEPREFIX": f"{directory}/", "PYTHONHOME": sys.base_prefix})
             try:
                 self.assertEqual(len(prefix.users()), expected)
             finally:
