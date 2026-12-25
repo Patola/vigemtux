@@ -44,4 +44,4 @@ If the game listens to the wrong controller, turn off Steam Input for it: in the
 
 ## Something doesn't work?
 
-[Open an issue](https://github.com/Patola/vigemtux/issues) and say which game and mod it is, and which version of Proton you use. Please add what `./vigemtux status` says about the game. If you can, also start the game once with `PROTON_LOG=1 %command%` as its launch options, and add the lines with `vigemtux:` from `~/steam-<app ID>.log`.
+[Open an issue](https://github.com/Patola/vigemtux/issues) and say which game and mod it is, and which version of Proton you use. Please add what `./vigemtux status` says about the game. If you can, also put `PROTON_LOG=1` in front of the game's launch options (if there are none, use `PROTON_LOG=1 %command%`), start it once, and add the lines with `vigemtux:` from `~/steam-<app ID>.log`.
