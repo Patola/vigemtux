@@ -20,6 +20,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+VERSION = "0.1"
 HERE = Path(__file__).resolve().parent
 DRIVER = Path("drive_c/windows/system32/drivers/ViGEmBus.sys")
 MARKER = b"vigemtux"
@@ -315,6 +316,7 @@ def main():
     parser.add_argument("action", choices=("install", "uninstall", "status"), help=argparse.SUPPRESS)
     parser.add_argument("game", nargs="?", help=argparse.SUPPRESS)
     parser.add_argument("--wine", help=argparse.SUPPRESS)
+    parser.add_argument("--version", action="version", version=VERSION, help=argparse.SUPPRESS)
     arguments = parser.parse_args()
 
     if arguments.action == "status":

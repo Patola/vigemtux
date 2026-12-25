@@ -1,0 +1,91 @@
+# Builds and tests every change. For a tag like v0.1, it then makes a release
+# out of the very files that were tested.
+name: Build
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the version in setup/vigemtux
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(setup/vigemtux --version)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, but setup/vigemtux says $version"; exit 1; }
+      - name: Install the compilers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 gcc-mingw-w64-i686-win32
+      - run: ./package.sh
+      - run: sha256sum build/vigemtux-*.tar.gz dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: build/vigemtux-*.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tests
+          path: build/*.exe
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PROTON: proton-renegade-11.0-20261218
+      PROTON_SHA256: 174c1e970efcfe01f07c745454fe86d365d6dda8ccb17af53644bd08a392499b
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: build
+          merge-multiple: true
+      - name: Unpack the package
+        run: |
+          mkdir dist
+          tar -xf build/vigemtux-*.tar.gz -C dist --strip-components=1
+          chmod +x build/*.exe
+      - name: Install a virtual screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth
+      - name: Download Proton
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/proton.tar.xz" \
+            "https://github.com/Patola/Proton/releases/download/$PROTON/$PROTON.tar.xz"
+          echo "$PROTON_SHA256  $RUNNER_TEMP/proton.tar.xz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/proton"
+          tar -xf "$RUNNER_TEMP/proton.tar.xz" -C "$RUNNER_TEMP/proton" --strip-components=1
+      - run: tests/run.sh "$RUNNER_TEMP/proton"
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [build, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Publish the release
+        run: |
+          sha256sum vigemtux-*.tar.gz > sha256sums.txt
+          sed "s/@VERSION@/${GITHUB_REF_NAME#v}/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "vigemtux ${GITHUB_REF_NAME#v}" \
+            --notes-file "$RUNNER_TEMP/notes.md" vigemtux-*.tar.gz sha256sums.txt

@@ -40,7 +40,8 @@ game in another prefix, does not work and is not planned.
 
 "Works" means that the automated tests check it. They cover the driver and the
 original `ViGEmClient.dll`, not real games. The one real game played with it so
-far is Playable Archive with its VR mod, on Proton 11.0.
+far is Playable Archive with its VR mod, on Proton 11.0, with a Steam Frame
+(SteamVR) and a Meta Quest 3 (WiVRn).
 
 This version passed all of the tests with Proton 11.0 and Proton Renegade 11.0.
 Earlier ones also passed with Proton 10.0, 9.0 and Hotfix, GE-Proton 11-14,
@@ -48,14 +49,22 @@ Earlier ones also passed with Proton 10.0, 9.0 and Hotfix, GE-Proton 11-14,
 
 ## Install
 
-You need a build of it, see [Building](#building). There are no releases yet.
+You need Python 3, which nearly every distribution has already.
 
-1. Start the game once with Proton, so that it has a prefix, and close it.
-2. Look up its Steam app ID. It is the number in the address of its store page.
-3. Install, here for app 5356470:
+1. Download `vigemtux-….tar.gz` from the
+   [latest release](https://github.com/Patola/vigemtux/releases/latest) and
+   unpack it anywhere:
 
    ```sh
-   dist/vigemtux install 5356470
+   tar -xf vigemtux-*.tar.gz
+   ```
+
+2. Start the game once with Proton, so that it has a prefix, and close it.
+3. Look up its Steam app ID. It is the number in the address of its store page.
+4. In the unpacked folder, install it for the game, here for app 5356470:
+
+   ```sh
+   ./vigemtux install 5356470
    ```
 
 The installer uses the Proton that last ran the game. When it is done, it plugs
@@ -69,19 +78,28 @@ For a game that isn't from Steam, give the path of its prefix instead of the
 number. If it isn't Proton's prefix, also say which wine to use:
 
 ```sh
-dist/vigemtux install ~/Games/some-game --wine /usr/bin/wine
+./vigemtux install ~/Games/some-game --wine /usr/bin/wine
 ```
 
-`dist/vigemtux status 5356470` tells whether it is installed. Without a number
-it lists all Steam games that have it. To update, install again. When Proton
-updates itself, vigemtux stays installed.
+## Use
 
-**Don't run the mod's own ViGEmBus installer.** You don't need it.
+There is nothing to start. Play the game as always; the driver starts together
+with it, and the mod finds it by itself.
+
+- **Don't run the mod's own ViGEmBus installer.** You don't need it.
+- The mod may need something else, which has nothing to do with vigemtux. Mods
+  that use BepInEx, for example, need this in the game's launch options:
+  `WINEDLLOVERRIDES="winhttp=n,b" %command%`
+- `./vigemtux status 5356470` tells whether it is installed. Without a number it
+  lists all Steam games that have it.
+- To update, download the new version and install again, over the old one.
+- When Proton updates itself, or you choose another one for the game, vigemtux
+  stays installed. If the prefix is deleted, it is gone with it.
 
 ## Uninstall
 
 ```sh
-dist/vigemtux uninstall 5356470
+./vigemtux uninstall 5356470
 ```
 
 This removes the driver, its settings, and the records Wine keeps of every pad
@@ -164,7 +182,8 @@ You need the mingw-w64 compiler for 64 and 32 bits. On Arch that is
 ./build.sh
 ```
 
-The result is in `dist/`. You can copy that folder anywhere; it is complete.
+The result is in `dist/`. That is the same folder as in a release, so install
+from there, or copy it anywhere.
 
 To test it, with `xvfb-run` installed:
 
@@ -176,6 +195,12 @@ This makes a scratch prefix, installs, runs all tests, uninstalls, and compares
 the prefix with one that never had the driver. Your games and your screen are
 left alone. It takes two to four minutes. Set `VIGEMCLIENT` to the path of a
 `ViGEmClient.dll` from a mod to include the original library.
+
+GitHub builds every change on `master` and runs these tests on Proton Renegade.
+
+To make a release, set `VERSION` in `setup/vigemtux`, describe what is new in
+`.github/release-notes.md`, commit, and push a tag of the same version, such as
+`v0.1`. If the tests pass, GitHub publishes the files that it tested.
 
 ## Licence
 
