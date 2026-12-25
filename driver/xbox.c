@@ -14,6 +14,10 @@
 #define REPORT_HAPTICS  2   /* feature: what the motors are */
 #define REPORT_RUMBLE   3   /* output: how strong they should run */
 
+/* The descriptor follows Wine's own pads closely, because not everything in
+ * Wine goes by names: Windows.Gaming.Input takes the axes in the order in which
+ * HID lists them, and counts on motors in the triggers. */
+
 #define WAVEFORM_BUZZ   0x1004
 #define WAVEFORM_RUMBLE 0x1005
 
@@ -38,13 +42,14 @@ struct xbox_motor
 struct xbox_haptics
 {
     UCHAR id;
-    struct xbox_motor large, small;
+    struct xbox_motor large, small, left_trigger, right_trigger;
 };
 
 struct xbox_rumble
 {
     UCHAR id;
     USHORT large, small;
+    USHORT left_trigger, right_trigger; /* a 360 pad has none, ignored */
 };
 #include <poppack.h>
 
@@ -89,6 +94,13 @@ C_ASSERT(sizeof(struct xbox_input) <= MAX_INPUT_REPORT);
     0x91, 0x02,             /*   Output (Data, Var, Abs) */ \
     0xC0                    /* End Collection */
 
+#define TRIGGER_MOTOR(axis) \
+    0x05, 0x01,             /* Usage Page (Generic Desktop) */ \
+    0x09, axis,             /* Usage */ \
+    0xA1, 0x00,             /* Collection (Physical) */ \
+    MOTOR, \
+    0xC0                    /* End Collection */
+
 static const UCHAR report_descriptor[] =
 {
     0x05, 0x01,             /* Usage Page (Generic Desktop) */
@@ -115,7 +127,9 @@ static const UCHAR report_descriptor[] =
 
     0x15, 0x00,             /*   Logical Minimum (0) */
     0x26, 0xFF, 0x00,       /*   Logical Maximum (255) */
+    0x95, 0x01,             /*   Report Count (1), two at once are listed in reverse */
     0x09, 0x32,             /*   Usage (Z) */
+    0x81, 0x02,             /*   Input (Data, Var, Abs) */
     0x09, 0x35,             /*   Usage (Rz) */
     0x81, 0x02,             /*   Input (Data, Var, Abs) */
 
@@ -143,6 +157,8 @@ static const UCHAR report_descriptor[] =
 
     MOTOR,                  /* large, on the left */
     MOTOR,                  /* small, on the right */
+    TRIGGER_MOTOR(0x32),    /* Z */
+    TRIGGER_MOTOR(0x35),    /* Rz */
     0xC0                    /* End Collection */
 };
 
@@ -219,6 +235,8 @@ static NTSTATUS xbox_get_feature(struct pad *pad, HID_XFER_PACKET *packet, ULONG
         .id = REPORT_HAPTICS,
         .large = { .waveform = WAVEFORM_RUMBLE, .cutoff_ms = 1000 },
         .small = { .waveform = WAVEFORM_BUZZ, .cutoff_ms = 1000 },
+        .left_trigger = { .waveform = WAVEFORM_RUMBLE, .cutoff_ms = 1000 },
+        .right_trigger = { .waveform = WAVEFORM_RUMBLE, .cutoff_ms = 1000 },
     };
 
     if (packet->reportId != REPORT_HAPTICS) return STATUS_INVALID_PARAMETER;
