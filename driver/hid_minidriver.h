@@ -29,10 +29,14 @@
 #define IOCTL_HID_DEACTIVATE_DEVICE     HID_MINIDRIVER_IOCTL(8)
 #define IOCTL_HID_GET_DEVICE_ATTRIBUTES HID_MINIDRIVER_IOCTL(9)
 
-/* Low word of the argument of IOCTL_HID_GET_STRING. */
+/* Low word of the argument of IOCTL_HID_GET_STRING. Wine used numbers of its
+ * own until February 2026. */
 #define HID_STRING_MANUFACTURER 14
 #define HID_STRING_PRODUCT      15
 #define HID_STRING_SERIAL       16
+#define OLD_WINE_STRING_MANUFACTURER 1
+#define OLD_WINE_STRING_PRODUCT      2
+#define OLD_WINE_STRING_SERIAL       3
 
 struct hid_attributes
 {

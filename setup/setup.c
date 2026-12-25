@@ -20,6 +20,7 @@
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 
 static const WCHAR hardware_id[] = L"Nefarius\\ViGEmBus\\Gen1\0"; /* MULTI_SZ */
+static const WCHAR device_id[] = L"ROOT\\VIGEMBUS\\0000";
 static const WCHAR service_name[] = L"ViGEmBus";
 static const char marker[] = "vigemtux";
 static const GUID system_class = {0x4d36e97d,0xe325,0x11ce,{0xbf,0xc1,0x08,0x00,0x2b,0xe1,0x03,0x18}};
@@ -78,7 +79,8 @@ static BOOL service_exists(BOOL *ours)
     return TRUE;
 }
 
-/* Calls back for each bus device, plugged in or not, and returns their number. */
+/* Calls back for each bus device, plugged in or not. Returns their number, or
+ * something negative if the callback said no to one of them. */
 static int for_each_bus(BOOL (*callback)(HDEVINFO set, SP_DEVINFO_DATA *device))
 {
     SP_DEVINFO_DATA device = { sizeof(device) };
@@ -102,22 +104,28 @@ static int for_each_bus(BOOL (*callback)(HDEVINFO set, SP_DEVINFO_DATA *device))
     return count;
 }
 
+static BOOL is_our_device(HDEVINFO set, SP_DEVINFO_DATA *device)
+{
+    WCHAR id[MAX_PATH];
+
+    return SetupDiGetDeviceInstanceIdW(set, device, id, ARRAY_SIZE(id), NULL) && !wcsicmp(id, device_id);
+}
+
 enum state { NOTHING, OURS, FOREIGN, LEFTOVERS };
 
 static enum state get_state(void)
 {
     BOOL file, file_ours, service, service_ours;
     WCHAR path[MAX_PATH];
-    int devices = for_each_bus(NULL);
+    int devices = for_each_bus(is_our_device);
 
     driver_path(path);
     file_ours = file_has_marker(path, &file);
     service = service_exists(&service_ours);
 
-    if ((file && !file_ours) || (service && !service_ours)) return FOREIGN;
-    if (file && service && devices == 1) return OURS;
-    if (file || service) return LEFTOVERS;
-    return devices ? FOREIGN : NOTHING;
+    if ((file && !file_ours) || (service && !service_ours) || devices < 0) return FOREIGN;
+    if (file && service && devices) return OURS;
+    return file || service || devices ? LEFTOVERS : NOTHING;
 }
 
 static int refuse_foreign(void)
@@ -154,7 +162,7 @@ static BOOL request(HANDLE bus, DWORD code, void *data, DWORD size)
     return DeviceIoControl(bus, code, data, size, data, size, &returned, NULL);
 }
 
-static BOOL xinput_sees(SHORT value)
+static BOOL xinput_sees(const struct xusb_report *report)
 {
     DWORD (WINAPI *get_state)(DWORD, XINPUT_STATE *);
     HMODULE xinput = LoadLibraryW(L"xinput1_4.dll");
@@ -166,8 +174,8 @@ static BOOL xinput_sees(SHORT value)
     for (tries = 0; tries < 100; tries++)
     {
         for (i = 0; i < XUSER_MAX_COUNT; i++)
-            if (!get_state(i, &state) && abs(state.Gamepad.sThumbLX - value) <= 1 &&
-                state.Gamepad.wButtons == XINPUT_GAMEPAD_Y) return TRUE;
+            if (!get_state(i, &state) && state.Gamepad.wButtons == report->buttons &&
+                abs(state.Gamepad.sThumbLX - report->lx) <= 1 && abs(state.Gamepad.sThumbLY - report->ly) <= 1) return TRUE;
         Sleep(50);
     }
     return FALSE;
@@ -178,7 +186,7 @@ static int self_test(void)
     struct vigem_check_version version = { sizeof(version), VIGEM_COMMON_VERSION };
     struct vigem_plugin plugin = { { sizeof(plugin), TEST_SERIAL }, VIGEM_TARGET_XBOX360, 0, 0 };
     struct vigem_header header = { sizeof(header), TEST_SERIAL };
-    struct xusb_submit submit = { { sizeof(submit), TEST_SERIAL }, { .buttons = XUSB_Y, .lx = 12345 } };
+    struct xusb_submit submit = { { sizeof(submit), TEST_SERIAL }, { .buttons = XUSB_Y, .lx = 12345, .ly = 23456 } };
     BOOL ready = FALSE, seen = FALSE;
     HANDLE bus;
     int tries;
@@ -198,12 +206,12 @@ static int self_test(void)
         if (!(ready = request(bus, IOCTL_VIGEM_WAIT_DEVICE_READY, &header, sizeof(header))))
             request(bus, IOCTL_VIGEM_UNPLUG_TARGET, &header, sizeof(header));
     }
-    if (ready && request(bus, IOCTL_XUSB_SUBMIT_REPORT, &submit, sizeof(submit))) seen = xinput_sees(12345);
+    if (ready && request(bus, IOCTL_XUSB_SUBMIT_REPORT, &submit, sizeof(submit))) seen = xinput_sees(&submit.report);
     request(bus, IOCTL_VIGEM_UNPLUG_TARGET, &header, sizeof(header));
     CloseHandle(bus);
 
     if (!ready) printf("self-test: FAILED, Wine doesn't set up a pad\n");
-    else if (!seen) printf("self-test: FAILED, XInput doesn't see the pad\n");
+    else if (!seen) printf("self-test: FAILED, XInput doesn't see the pad, or not its right state\n");
     else printf("self-test: passed, XInput sees a virtual pad and its stick\n");
     return !seen;
 }
@@ -385,7 +393,7 @@ static int install(void)
         HDEVINFO set = SetupDiCreateDeviceInfoList(NULL, NULL);
 
         if (set == INVALID_HANDLE_VALUE) return failed("creating a device list");
-        if (!SetupDiCreateDeviceInfoW(set, L"ROOT\\VIGEMBUS\\0000", &system_class, NULL, NULL, 0, &device) ||
+        if (!SetupDiCreateDeviceInfoW(set, device_id, &system_class, NULL, NULL, 0, &device) ||
             !SetupDiSetDeviceRegistryPropertyW(set, &device, SPDRP_HARDWAREID, (const BYTE *)hardware_id,
                                                sizeof(hardware_id)) ||
             !SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, &device))

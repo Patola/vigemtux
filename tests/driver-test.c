@@ -515,8 +515,14 @@ static void test_many(void)
     ULONG index;
     DWORD error;
 
-    for (i = 0; i < 4; i++) check(!plug(i < 2 ? a : b, i + 1, VIGEM_TARGET_XBOX360, 0, 0), "plugging in %d", i + 1);
-    for (i = 0; i < 4; i++) check(!wait_ready(i < 2 ? a : b, i + 1), "waiting for %d", i + 1);
+    /* The first two one after the other, like the library does it. The others at
+     * the same time, so either one may get to be player 3. */
+    for (i = 0; i < 4; i++)
+    {
+        check(!plug(i < 2 ? a : b, i + 1, VIGEM_TARGET_XBOX360, 0, 0), "plugging in %d", i + 1);
+        if (i < 2) check(!wait_ready(a, i + 1), "waiting for %d", i + 1);
+    }
+    for (i = 2; i < 4; i++) check(!wait_ready(b, i + 1), "waiting for %d", i + 1);
     for (i = 0; i < 4; i++) submit(i < 2 ? a : b, i + 1, &(struct xusb_report){ .lx = 20000 + i * 100 });
     for (i = 0; i < 4; i++)
     {
@@ -536,7 +542,7 @@ static void test_many(void)
     for (i = 2; i < 4; i++) check(player_gone(player[i], 20000 + i * 100, 5000), "pad %d is still there", i + 1);
     for (i = 0; i < 2; i++) check(find_player(20000 + i * 100, 200) == player[i], "pad %d is gone or has moved", i + 1);
 
-    /* A pad comes back after another one, to a different number. */
+    /* Pads 1 and 2 are players 1 and 2, so this one is the next. */
     error = plug(b, 3, VIGEM_TARGET_XBOX360, 0, 0);
     check(!error && !wait_ready(b, 3), "plugging in again: error %lu", error);
     submit(b, 3, &(struct xusb_report){ .lx = 25000 });

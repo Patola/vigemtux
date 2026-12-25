@@ -1,7 +1,7 @@
 /*
  * vigemtux: ViGEmBus's interface for Wine and Proton.
  *
- * Copyright (c) 2026, Cláudio "Patola" Sampaio and contributors
+ * Copyright (c) 2026, the vigemtux authors
  * SPDX-License-Identifier: BSD-3-Clause
  *
  * How the pieces fit:
@@ -186,6 +186,7 @@ NTSTATUS pad_pnp(struct pad *pad, IRP *irp);
 NTSTATUS pad_internal_ioctl(struct pad *pad, IRP *irp);
 
 /* xbox.c, ds4.c */
+void xbox_init(void);
 void xbox_translate(const struct xusb_report *report, UCHAR *out);
 
 /* slot.c */

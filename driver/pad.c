@@ -146,9 +146,16 @@ static NTSTATUS get_string(struct pad *pad, ULONG id, void *buffer, ULONG length
 
     switch (id & 0xffff)
     {
-    case HID_STRING_MANUFACTURER: string = pad->type->manufacturer; break;
-    case HID_STRING_PRODUCT: string = pad->type->name; break;
+    case HID_STRING_MANUFACTURER:
+    case OLD_WINE_STRING_MANUFACTURER:
+        string = pad->type->manufacturer;
+        break;
+    case HID_STRING_PRODUCT:
+    case OLD_WINE_STRING_PRODUCT:
+        string = pad->type->name;
+        break;
     case HID_STRING_SERIAL:
+    case OLD_WINE_STRING_SERIAL:
         _snwprintf(serial, ARRAY_SIZE(serial), L"%04u", pad->serial);
         serial[ARRAY_SIZE(serial) - 1] = 0;
         string = serial;
