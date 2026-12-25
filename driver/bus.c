@@ -36,6 +36,29 @@ static BOOLEAN name_is_taken(struct bus *bus, const struct pad *pad)
 
 /* ---- the thread that watches over pads ---- */
 
+/* Get the new pads ready to be shown to Wine. */
+static void prepare_pads(struct bus *bus)
+{
+    struct pad *pad;
+    KIRQL irql;
+
+    KeAcquireSpinLock(&bus->lock, &irql);
+    for (;;)
+    {
+        for (pad = next_pad(bus, NULL); pad; pad = next_pad(bus, pad))
+            if (!pad->prepared && !name_is_taken(bus, pad)) break;
+        if (!pad) break;
+
+        ObReferenceObject(pad->device);
+        KeReleaseSpinLock(&bus->lock, irql);
+        announce_pad(pad);
+        KeAcquireSpinLock(&bus->lock, &irql);
+        pad->prepared = TRUE;
+        ObDereferenceObject(pad->device);
+    }
+    KeReleaseSpinLock(&bus->lock, irql);
+}
+
 /*
  * Have the thread tell Wine to look at the list of pads again. The lock must be
  * held.
@@ -128,7 +151,11 @@ static void NTAPI bus_thread(void *context)
         bus->changed = FALSE;
         KeReleaseSpinLock(&bus->lock, irql);
 
-        if (changed) IoInvalidateDeviceRelations(bus->pdo, BusRelations);
+        if (changed)
+        {
+            prepare_pads(bus);
+            IoInvalidateDeviceRelations(bus->pdo, BusRelations);
+        }
 
         InitializeListHead(&done);
         busy = FALSE;
@@ -489,7 +516,7 @@ static NTSTATUS query_relations(struct bus *bus, IRP *irp)
     while ((pad = next_pad(bus, pad)))
     {
         if (pad->unplugged && pad->settled) continue;
-        if (!pad->reported && name_is_taken(bus, pad)) continue;
+        if (!pad->reported && (!pad->prepared || name_is_taken(bus, pad))) continue;
         if (!pad->reported) pad->setup_ms = 0;
         pad->reported = TRUE;
         ObReferenceObject(pad->device);
@@ -554,6 +581,7 @@ NTSTATUS bus_pnp(struct bus *bus, IRP *irp)
         break;
 
     case IRP_MN_REMOVE_DEVICE:
+        hide_interface(VIGEM_CLASS, BUS_DEVICE);
         IoSetDeviceInterfaceState(&bus->link, FALSE);
         stop(bus);
         RtlFreeUnicodeString(&bus->link);
@@ -589,6 +617,7 @@ NTSTATUS bus_create(DRIVER_OBJECT *driver, DEVICE_OBJECT *pdo)
     InitializeListHead(&bus->pads);
     InitializeListHead(&bus->awaits);
 
+    announce_interface(VIGEM_CLASS, BUS_DEVICE);
     status = IoRegisterDeviceInterface(pdo, &vigem_interface_guid, NULL, &bus->link);
     if (!NT_SUCCESS(status)) goto failed;
     status = PsCreateSystemThread(&bus->thread, THREAD_ALL_ACCESS, NULL, NULL, NULL, bus_thread, bus);

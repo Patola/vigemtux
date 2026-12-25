@@ -27,7 +27,7 @@ game in another prefix, does not work and is not planned.
 | | |
 | --- | --- |
 | Xbox 360 pad: sticks, triggers, all buttons | works |
-| Read by the game through XInput, Raw Input or HID | works |
+| Read by the game through XInput, Windows.Gaming.Input, Raw Input or HID | works |
 | Rumble, from the game back to the program | works |
 | Player number (LED and `vigem_target_x360_get_user_index`) | works, see [below](#which-player-am-i) |
 | Several pads, several programs at once | works |
@@ -39,10 +39,12 @@ game in another prefix, does not work and is not planned.
 | Audio of the DualShock 4 | is missing, as in ViGEmBus |
 
 "Works" means that the automated tests check it. They cover the driver and the
-original `ViGEmClient.dll`, not real games.
+original `ViGEmClient.dll`, not real games. The one real game played with it so
+far is Playable Archive with its VR mod, on Proton 11.0.
 
-These passed all of the tests: Proton 11.0, 10.0, 9.0 and Hotfix, GE-Proton
-11-14, 10-34, 9-26 and 8-32, proton-cachyos 11.0, and Wine 11.23 without Proton.
+This version passed all of the tests with Proton 11.0 and Proton Renegade 11.0.
+Earlier ones also passed with Proton 10.0, 9.0 and Hotfix, GE-Proton 11-14,
+10-34, 9-26 and 8-32, proton-cachyos 11.0, and Wine 11.23 without Proton.
 
 ## Install
 
@@ -83,9 +85,9 @@ dist/vigemtux uninstall 5356470
 ```
 
 This removes the driver, its settings, and the records Wine keeps of every pad
-that was ever plugged in. The one thing that stays is that Wine's own driver for
-XInput pads is registered, if it wasn't before. Wine does that by itself
-whenever it first sees a controller.
+that was ever plugged in. Two things stay that any real controller leaves behind
+too: Wine's own driver for XInput pads is registered, and DirectInput has a note
+that it once saw an Xbox 360 pad.
 
 ## Which player am I?
 
@@ -108,8 +110,8 @@ to Wine.
 
 ## If it doesn't work
 
-- **The mod says ViGEmBus is not installed:** check with `status`. If the
-  prefix was deleted in the meantime, install again.
+- **The mod says ViGEmBus is not installed:** check with `status`. If it says so
+  too, for example because the prefix was deleted in the meantime, install again.
 - **The game ignores the pad:** many games only listen while their window has
   the focus. Click into it once.
 - **To see what the driver does,** add `PROTON_LOG=1` to the launch options and
@@ -146,6 +148,9 @@ It differs from ViGEmBus in a few places:
   stick that is held at that moment counts.
 - A request for rumble of a pad that is gone ends as "cancelled", not as "no such
   device". `ViGEmClient.dll` would ask again without a pause otherwise.
+- It writes some of Wine's records about its devices itself, before Wine does.
+  Otherwise a game that looks for controllers at the wrong moment can make Wine
+  10 and 11 throw out a pad they are just setting up, or even the driver.
 - If a program is slow to read, stick movements in between are left out. Button
   presses are not.
 

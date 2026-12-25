@@ -144,7 +144,7 @@ struct pad
     LIST_ENTRY entry;
     FILE_OBJECT *owner;     /* the client handle that plugged it, NULL once unplugged */
     HANDLE owner_process;
-    BOOLEAN reported, settled, ready, unplugged, removed;
+    BOOLEAN prepared, reported, settled, ready, unplugged, removed;
     ULONG setup_ms;
     ULONG checked;          /* the round in which the bus thread last looked at it */
 
@@ -205,8 +205,13 @@ void wine_init(void);
 /* slot.c */
 #define HID_CLASS L"{4d1e55b2-f16f-11cf-88cb-001111000030}"
 #define XINPUT_CLASS L"{6c53d5fd-6480-440f-b618-476750c5e1a6}" /* Wine's own */
+#define VIGEM_CLASS L"{96e42b22-f5e9-42f8-b043-ed0f932f014f}" /* VIGEM_INTERFACE_GUID */
+#define BUS_DEVICE L"ROOT#VIGEMBUS#0000#" /* the only one setup makes */
 #define INSTANCE_ID_FORMAT L"VIGEM&%02u"
 BOOLEAN pad_interfaces_exist(const struct pad *pad);
+void announce_interface(const WCHAR *class, const WCHAR *device);
+void hide_interface(const WCHAR *class, const WCHAR *device);
+void announce_pad(const struct pad *pad);
 LONG xinput_slot(const struct pad *pad); /* -1 if it has none */
 
 #endif

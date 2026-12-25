@@ -1,6 +1,7 @@
 /*
- * Looking from the driver at what Wine made of a pad: whether the devices a
- * game opens are there, and which XInput player number the pad gets.
+ * Looking from the driver at what Wine knows about devices: whether those a
+ * game opens for a pad are there, and which XInput player number the pad gets.
+ * And making sure that Wine doesn't throw out devices while it sets them up.
  *
  * SPDX-License-Identifier: BSD-3-Clause
  */
@@ -34,20 +35,22 @@ static BOOLEAN open_key(HANDLE *key, const WCHAR *path)
 #define CONTROL_SET L"\\Registry\\Machine\\System\\CurrentControlSet"
 #define MAX_PATH_LENGTH 256
 
-/* The devices of one class that are there now. A class key also remembers all
- * those that once were. */
+/* The devices of one class: either those that are there now, or those that
+ * aren't, which the class key remembers too. */
 struct interface_list
 {
     HANDLE key;
     ULONG index;
+    BOOLEAN present;
     WCHAR path[4 + MAX_PATH_LENGTH]; /* \??\HID#device#instance#{class} */
 };
 
-static BOOLEAN open_interfaces(struct interface_list *list, const WCHAR *class)
+static BOOLEAN open_interfaces(struct interface_list *list, const WCHAR *class, BOOLEAN present)
 {
     WCHAR path[128];
 
     list->index = 0;
+    list->present = present;
     _snwprintf(path, ARRAY_SIZE(path), CONTROL_SET L"\\Control\\DeviceClasses\\%ls", class);
     return open_key(&list->key, path);
 }
@@ -73,7 +76,7 @@ static BOOLEAN next_interface(struct interface_list *list)
         memcpy(list->path, buffer.info.Name, length * sizeof(WCHAR));
         list->path[length] = 0;
         memcpy(list->path, L"\\??\\", 4 * sizeof(WCHAR)); /* in the registry it is ##?# */
-        if (link_exists(list->path)) return TRUE;
+        if (link_exists(list->path) == list->present) return TRUE;
     }
 }
 
@@ -140,12 +143,142 @@ BOOLEAN pad_interfaces_exist(const struct pad *pad)
 
     for (i = 0; i < pad->type->interface_count && found; i++)
     {
-        if (!open_interfaces(&list, pad->type->interfaces[i].class)) return FALSE;
+        if (!open_interfaces(&list, pad->type->interfaces[i].class, TRUE)) return FALSE;
         do found = next_interface(&list);
         while (found && !is_made_of(pad, &pad->type->interfaces[i], list.path));
         ZwClose(list.key);
     }
     return found;
+}
+
+/* Delete a key with everything in it. */
+static BOOLEAN delete_key(HANDLE parent, const WCHAR *path)
+{
+    union
+    {
+        KEY_BASIC_INFORMATION info;
+        UCHAR space[sizeof(KEY_BASIC_INFORMATION) + MAX_PATH_LENGTH * sizeof(WCHAR)];
+    } buffer;
+    OBJECT_ATTRIBUTES attributes;
+    UNICODE_STRING name;
+    BOOLEAN deleted;
+    ULONG size;
+    HANDLE key;
+
+    RtlInitUnicodeString(&name, path);
+    InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, parent, NULL);
+    if (!NT_SUCCESS(ZwOpenKey(&key, KEY_ENUMERATE_SUB_KEYS | DELETE, &attributes))) return FALSE;
+
+    /* Leave room for a final zero. */
+    while (NT_SUCCESS(ZwEnumerateKey(key, 0, KeyBasicInformation, &buffer, sizeof(buffer) - sizeof(WCHAR), &size)))
+    {
+        buffer.info.Name[buffer.info.NameLength / sizeof(WCHAR)] = 0;
+        if (!delete_key(key, buffer.info.Name)) break;
+    }
+    deleted = NT_SUCCESS(ZwDeleteKey(key));
+    ZwClose(key);
+    return deleted;
+}
+
+static BOOLEAN create_key(HANDLE parent, const WCHAR *path, ULONG options, HANDLE *key)
+{
+    OBJECT_ATTRIBUTES attributes;
+    UNICODE_STRING name;
+
+    RtlInitUnicodeString(&name, path);
+    InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, parent, NULL);
+    return NT_SUCCESS(ZwCreateKey(key, KEY_ALL_ACCESS, &attributes, 0, NULL, options, NULL));
+}
+
+/*
+ * When a program asks which devices of a class are present, Wine 10 and 11 also
+ * delete the records of all those they remember but that are not. If a device
+ * is just being set up again, this hits the records that are in use: a pad
+ * never gets finished, and the driver itself is gone from the prefix for good.
+ * Games ask a lot when they start.
+ *
+ * So Wine must never see a device that is remembered but not present. What it
+ * goes by is a key for each interface, with a value that says "Linked" once the
+ * device is there. Wine makes the key first and that value a bit later. This
+ * replaces what is left from the last time by a new key that has the value from
+ * the start. Programs don't see it before Wine adds the name of the device. And
+ * the key is volatile, so nothing is left the next time the prefix starts.
+ *
+ * The device is given like in "ROOT#VIGEMBUS#0000#".
+ */
+void announce_interface(const WCHAR *class, const WCHAR *device)
+{
+    static const WCHAR linked[] = L"Linked";
+    HANDLE class_key, key, reference, control;
+    UNICODE_STRING name;
+    WCHAR path[128];
+    ULONG one = 1;
+
+    _snwprintf(path, ARRAY_SIZE(path), CONTROL_SET L"\\Control\\DeviceClasses\\%ls", class);
+    if (!create_key(NULL, path, REG_OPTION_NON_VOLATILE, &class_key)) return;
+
+    _snwprintf(path, ARRAY_SIZE(path), L"##?#%ls%ls", device, class);
+    delete_key(class_key, path);
+    if (create_key(class_key, path, REG_OPTION_VOLATILE, &key))
+    {
+        if (create_key(key, L"#", REG_OPTION_VOLATILE, &reference))
+        {
+            if (create_key(reference, L"Control", REG_OPTION_VOLATILE, &control))
+            {
+                RtlInitUnicodeString(&name, linked);
+                ZwSetValueKey(control, &name, 0, REG_DWORD, &one, sizeof(one));
+                ZwClose(control);
+            }
+            ZwClose(reference);
+        }
+        ZwClose(key);
+    }
+    ZwClose(class_key);
+}
+
+/* The opposite, right before a device goes away: programs don't see it anymore,
+ * but Wine can still find the key and finish its work. */
+void hide_interface(const WCHAR *class, const WCHAR *device)
+{
+    UNICODE_STRING name;
+    WCHAR path[192];
+    HANDLE key;
+
+    _snwprintf(path, ARRAY_SIZE(path), CONTROL_SET L"\\Control\\DeviceClasses\\%ls\\##?#%ls%ls", class, device, class);
+    if (!create_key(NULL, path, REG_OPTION_VOLATILE, &key)) return;
+    RtlInitUnicodeString(&name, L"DeviceInstance");
+    ZwDeleteValueKey(key, &name);
+    ZwClose(key);
+}
+
+/* Do that for the game controllers Wine is going to make out of a pad. */
+void announce_pad(const struct pad *pad)
+{
+    struct interface_list list;
+    WCHAR device[80];
+    ULONG i;
+
+    for (i = 0; i < pad->type->interface_count; i++)
+    {
+        const struct pad_interface *kind = &pad->type->interfaces[i];
+        ULONG length = _snwprintf(device, ARRAY_SIZE(device), kind->device, pad->vid, pad->pid);
+
+        /* Wine after 11.0 makes up a name of its own. That one is only known if
+         * the pad was there before. */
+        if (open_interfaces(&list, kind->class, FALSE))
+        {
+            while (next_interface(&list))
+            {
+                if (!is_made_of(pad, kind, list.path)) continue;
+                memcpy(list.path, L"##?#", 4 * sizeof(WCHAR)); /* as it is in the registry */
+                if (delete_key(list.key, list.path)) list.index--;
+            }
+            ZwClose(list.key);
+        }
+
+        _snwprintf(device + length, ARRAY_SIZE(device) - length, INSTANCE_ID_FORMAT L"#", pad->serial);
+        announce_interface(kind->class, device);
+    }
 }
 
 /* In Proton, Steam's own virtual pads have their player number in their name. */
@@ -178,7 +311,7 @@ LONG xinput_slot(const struct pad *pad)
     ULONG i, slot, wanted;
 
     if (pad->type->target_type != VIGEM_TARGET_XBOX360) return -1;
-    if (!open_interfaces(&list, XINPUT_CLASS)) return -1;
+    if (!open_interfaces(&list, XINPUT_CLASS, TRUE)) return -1;
 
     while (next_interface(&list))
     {

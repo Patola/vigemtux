@@ -61,6 +61,8 @@ if [ -n "${VIGEMCLIENT:-}" ]; then
     in_prefix "real ViGEmClient.dll" "$wine" "$here/build/client-test-64.exe" "Z:${VIGEMCLIENT//\//\\}"
 fi
 server "$work/a" -w
+# If Wine remembered these after the end, it might delete the driver's record.
+run "nothing for Wine to clean up" sh -c '! grep -i "DeviceClasses.*\(vigem\|&IG_\|&XI_\)" "$1"' - "$work/a/pfx/system.reg"
 installer "install over an old one" install
 installer "uninstall" uninstall
 
@@ -68,7 +70,8 @@ installer "uninstall" uninstall
 WINEPREFIX=$work/b/pfx xvfb-run -a "$wine" cmd /c exit 2>/dev/null
 server "$work/b" -w
 left=$(python3 "$here/tests/compare-prefixes.py" "$work/b/pfx" "$work/a/pfx" | grep -v '"ContainerId"')
-ours=$(echo "$left" | grep -i "vigem\|045E\|054C\|28DE&PID_11FF")
+# DirectInput notes down every model of controller it sees, real ones too.
+ours=$(echo "$left" | grep -v 'PrivateProperties\\DirectInput' | grep -i "vigem\|045E\|054C\|28DE&PID_11FF")
 if [ -z "$ours" ]; then echo "ok    nothing of the driver is left in the prefix"
 else echo "FAIL  left in the prefix:"; echo "$ours" | sed 's/^/      /'; failures=$((failures + 1)); fi
 echo "      other differences: $(echo "$left" | sed '/^$/d' | wc -l)"

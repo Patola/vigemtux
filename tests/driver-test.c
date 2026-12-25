@@ -1,7 +1,8 @@
 /*
  * Tests the driver from both ends: as the program that feeds pads, through the
- * driver's own interface, and as the game that reads them, through XInput, Raw
- * Input and HID. tests/run.sh runs it in a scratch prefix.
+ * driver's own interface, and as the game that reads them, through XInput,
+ * Windows.Gaming.Input, Raw Input and HID. tests/run.sh runs it in a scratch
+ * prefix.
  *
  * Other game controllers may be present, since Wine shows the user's own ones
  * in every prefix. So pads are recognised by the values they were given.
@@ -14,6 +15,13 @@
 #include <setupapi.h>
 #include <hidsdi.h>
 #include <xinput.h>
+#define COBJMACROS
+#include <initguid.h>
+#include <roapi.h>
+#include <winstring.h>
+#define WIDL_using_Windows_Foundation_Collections
+#define WIDL_using_Windows_Gaming_Input
+#include <windows.gaming.input.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
@@ -173,6 +181,7 @@ static void start_notification(struct pending *p, HANDLE bus, ULONG serial)
 static DWORD (WINAPI *xinput_get)(DWORD, XINPUT_STATE *);
 static DWORD (WINAPI *xinput_set)(DWORD, XINPUT_VIBRATION *);
 static DWORD (WINAPI *xinput_caps)(DWORD, DWORD, XINPUT_CAPABILITIES *);
+#define BUSY_ROUNDS 60
 static USHORT buttons_mask = 0xF7FF; /* there is no button for 0x0800 */
 
 static void load_xinput(const char *name)
@@ -604,6 +613,48 @@ static void test_replug(void)
     CloseHandle(bus);
 }
 
+/* A game that starts looks for controllers again and again, and Wine's way of
+ * answering can disturb a pad that is being set up at that moment. */
+static DWORD WINAPI look_for_controllers(void *stop)
+{
+    static const GUID xinput_interface = {0x6c53d5fd,0x6480,0x440f,{0xb6,0x18,0x47,0x67,0x50,0xc5,0xe1,0xa6}};
+    int i;
+
+    for (i = 0; WaitForSingleObject(stop, 0); i++)
+        SetupDiDestroyDeviceInfoList(SetupDiGetClassDevsW(i % 2 ? &hid_interface : &xinput_interface, NULL, NULL,
+                                                          DIGCF_PRESENT | DIGCF_DEVICEINTERFACE));
+    return 0;
+}
+
+static void test_busy(void)
+{
+    HANDLE bus = open_bus(), stop = CreateEventW(NULL, TRUE, FALSE, NULL), threads[2], hid;
+    BOOL ok = TRUE;
+    DWORD error;
+    int i;
+
+    for (i = 0; i < 2; i++) threads[i] = CreateThread(NULL, 0, look_for_controllers, stop, 0, NULL);
+    for (i = 0; i < BUSY_ROUNDS && ok; i++)
+    {
+        SHORT lx = 21000 + i * 10;
+
+        error = plug(bus, 1, VIGEM_TARGET_XBOX360, 0x1234, 0x5679);
+        if (!error) error = wait_ready(bus, 1);
+        check(ok = !error, "round %d: error %lu", i, error);
+        if (!ok) break;
+        submit(bus, 1, &(struct xusb_report){ .lx = lx });
+        check(ok = find_player(lx, 3000) >= 0, "round %d: XInput doesn't see the pad", i);
+        hid = open_hid(L"VID_1234&PID_5679&IG_");
+        check(hid != INVALID_HANDLE_VALUE, "round %d: no HID device", i);
+        if (hid == INVALID_HANDLE_VALUE) ok = FALSE;
+        else CloseHandle(hid);
+        unplug(bus, 1);
+    }
+    SetEvent(stop);
+    WaitForMultipleObjects(2, threads, TRUE, 5000);
+    CloseHandle(bus);
+}
+
 static PROCESS_INFORMATION run_child(const char *what)
 {
     STARTUPINFOA startup = { sizeof(startup) };
@@ -715,6 +766,160 @@ static void test_next_to_steam(void)
           index, error);
     CloseHandle(steam);
     CloseHandle(bus);
+}
+
+/* ---- Windows.Gaming.Input, which newer game engines prefer to XInput ---- */
+
+static IGamepadStatics *load_wgi(void)
+{
+    HMODULE combase = LoadLibraryA("combase.dll");
+    HRESULT (WINAPI *init)(RO_INIT_TYPE) = (void *)GetProcAddress(combase, "RoInitialize");
+    HRESULT (WINAPI *create)(const WCHAR *, UINT32, HSTRING *) = (void *)GetProcAddress(combase, "WindowsCreateString");
+    HRESULT (WINAPI *get_factory)(HSTRING, REFIID, void **) = (void *)GetProcAddress(combase, "RoGetActivationFactory");
+    const WCHAR *name = RuntimeClass_Windows_Gaming_Input_Gamepad;
+    IGamepadStatics *statics = NULL;
+    HSTRING string;
+
+    if (!init || !create || !get_factory) return NULL;
+    init(RO_INIT_MULTITHREADED);
+    if (FAILED(create(name, wcslen(name), &string))) return NULL;
+    if (FAILED(get_factory(string, &IID_IGamepadStatics, (void **)&statics))) return NULL;
+    return statics;
+}
+
+/* The pad whose left stick is at this position. */
+static IGamepad *find_wgi(IGamepadStatics *statics, SHORT lx, DWORD timeout)
+{
+    double end = now() + timeout;
+    IVectorView_Gamepad *view;
+    struct GamepadReading reading;
+    IGamepad *gamepad;
+    UINT32 i, count;
+
+    do
+    {
+        if (FAILED(IGamepadStatics_get_Gamepads(statics, &view))) return NULL;
+        if (FAILED(IVectorView_Gamepad_get_Size(view, &count))) count = 0;
+        for (i = 0; i < count; i++)
+        {
+            if (FAILED(IVectorView_Gamepad_GetAt(view, i, &gamepad))) continue;
+            if (SUCCEEDED(IGamepad_GetCurrentReading(gamepad, &reading)) &&
+                abs((int)(reading.LeftThumbstickX * 32768) - lx) <= 2)
+            {
+                IVectorView_Gamepad_Release(view);
+                return gamepad;
+            }
+            IGamepad_Release(gamepad);
+        }
+        IVectorView_Gamepad_Release(view);
+        Sleep(5);
+    }
+    while (now() < end);
+    return NULL;
+}
+
+static BOOL near_to(double got, double expected)
+{
+    return got - expected < 0.001 && expected - got < 0.001;
+}
+
+static BOOL arrives_wgi(HANDLE bus, IGamepad *gamepad, const struct xusb_report *report, UINT32 buttons)
+{
+    double end = now() + 1000;
+    struct GamepadReading got = {0};
+
+    if (submit(bus, 1, report)) return FALSE;
+    do
+    {
+        if (SUCCEEDED(IGamepad_GetCurrentReading(gamepad, &got)) && (UINT32)got.Buttons == buttons &&
+            near_to(got.LeftTrigger, report->left_trigger / 255.) &&
+            near_to(got.RightTrigger, report->right_trigger / 255.) &&
+            near_to(got.LeftThumbstickX, report->lx / 32768.) && near_to(got.LeftThumbstickY, report->ly / 32768.) &&
+            near_to(got.RightThumbstickX, report->rx / 32768.) && near_to(got.RightThumbstickY, report->ry / 32768.))
+            return TRUE;
+        Sleep(1);
+    }
+    while (now() < end);
+    printf("  got buttons %04x, triggers %.2f %.2f, sticks %.2f %.2f, %.2f %.2f\n", got.Buttons, got.LeftTrigger,
+           got.RightTrigger, got.LeftThumbstickX, got.LeftThumbstickY, got.RightThumbstickX, got.RightThumbstickY);
+    return FALSE;
+}
+
+static void test_wgi(void)
+{
+    static const struct { USHORT sent; UINT32 expected; const char *name; } buttons[] =
+    {
+        { XUSB_A, GamepadButtons_A, "A" }, { XUSB_B, GamepadButtons_B, "B" },
+        { XUSB_X, GamepadButtons_X, "X" }, { XUSB_Y, GamepadButtons_Y, "Y" },
+        { XUSB_LEFT_SHOULDER, GamepadButtons_LeftShoulder, "left shoulder" },
+        { XUSB_RIGHT_SHOULDER, GamepadButtons_RightShoulder, "right shoulder" },
+        { XUSB_LEFT_THUMB, GamepadButtons_LeftThumbstick, "left thumbstick" },
+        { XUSB_RIGHT_THUMB, GamepadButtons_RightThumbstick, "right thumbstick" },
+        { XUSB_DPAD_UP, GamepadButtons_DPadUp, "up" }, { XUSB_DPAD_DOWN, GamepadButtons_DPadDown, "down" },
+        { XUSB_DPAD_LEFT, GamepadButtons_DPadLeft, "left" }, { XUSB_DPAD_RIGHT, GamepadButtons_DPadRight, "right" },
+        { XUSB_DPAD_UP | XUSB_DPAD_LEFT, GamepadButtons_DPadUp | GamepadButtons_DPadLeft, "up and left" },
+        { XUSB_DPAD_DOWN | XUSB_DPAD_RIGHT, GamepadButtons_DPadDown | GamepadButtons_DPadRight, "down and right" },
+    };
+    static const struct { struct xusb_report report; const char *name; } axes[] =
+    {
+        { { .left_trigger = 255 }, "left trigger" }, { { .right_trigger = 255 }, "right trigger" },
+        { { .left_trigger = 60, .right_trigger = 200 }, "both triggers" },
+        { { .lx = 32767 }, "left stick to the right" }, { { .ly = 32767 }, "left stick up" },
+        { { .rx = 32767 }, "right stick to the right" }, { { .ry = 32767 }, "right stick up" },
+        { { 0, 10, 20, -30000, 20000, -10000, 5000 }, "everything" },
+    };
+    struct GamepadVibration vibration = { .LeftMotor = 1, .RightMotor = 0.5, .LeftTrigger = 0.2 };
+    IGamepadStatics *statics = load_wgi();
+    HANDLE bus = open_bus();
+    struct pending p;
+    IGamepad *gamepad;
+    UINT32 back = GamepadButtons_View, start_button = GamepadButtons_Menu;
+    unsigned int i;
+
+    if (!statics)
+    {
+        printf("  this Wine doesn't have it\n");
+        CloseHandle(bus);
+        return;
+    }
+    check(!plug(bus, 1, VIGEM_TARGET_XBOX360, 0, 0) && !wait_ready(bus, 1), "plugging in");
+    /* Wine reports nothing until something changes. */
+    for (i = 0, gamepad = NULL; i < 50 && !gamepad; i++)
+    {
+        submit(bus, 1, &(struct xusb_report){ .lx = -18888 });
+        Sleep(20);
+        submit(bus, 1, &(struct xusb_report){ .lx = 18888 });
+        gamepad = find_wgi(statics, 18888, 100);
+    }
+    check(gamepad != NULL, "it doesn't see the pad");
+    if (!gamepad) goto done;
+
+    for (i = 0; i < ARRAY_SIZE(buttons); i++)
+        check(arrives_wgi(bus, gamepad, &(struct xusb_report){ .buttons = buttons[i].sent }, buttons[i].expected),
+              "%s", buttons[i].name);
+    for (i = 0; i < ARRAY_SIZE(axes); i++)
+        check(arrives_wgi(bus, gamepad, &axes[i].report, 0), "%s", axes[i].name);
+
+    /* Wine 8 mixes these two up, for every pad. */
+    if (arrives_wgi(bus, gamepad, &(struct xusb_report){ .buttons = XUSB_BACK }, start_button))
+    {
+        printf("  this Wine swaps back and start\n");
+        back = GamepadButtons_Menu;
+        start_button = GamepadButtons_View;
+    }
+    check(arrives_wgi(bus, gamepad, &(struct xusb_report){ .buttons = XUSB_BACK }, back), "back");
+    check(arrives_wgi(bus, gamepad, &(struct xusb_report){ .buttons = XUSB_START }, start_button), "start");
+
+    start_notification(&p, bus, 1);
+    finish(&p, 3000, NULL); /* the player number */
+    start_notification(&p, bus, 1);
+    check(SUCCEEDED(IGamepad_put_Vibration(gamepad, vibration)), "setting the rumble");
+    expect_output(&p, 0xFF, 0x7F, -1);
+    IGamepad_Release(gamepad);
+
+done:
+    CloseHandle(bus);
+    IGamepadStatics_Release(statics);
 }
 
 /* ---- DualShock 4 ---- */
@@ -893,9 +1098,11 @@ int main(int argc, char **argv)
         { "rumble", test_rumble },
         { "many", test_many },
         { "replug", test_replug },
+        { "busy", test_busy },
         { "processes", test_processes },
         { "late-game", test_late_game },
         { "steam", test_next_to_steam },
+        { "wgi", test_wgi },
         { "ds4", test_ds4 },
         { "raw-input", test_raw_input },
     };

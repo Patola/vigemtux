@@ -129,6 +129,12 @@ class Prefix:
         except OSError:
             return False
 
+    def is_registered(self):
+        """Wine loads the driver for this device, and might have deleted it."""
+        key = r"^\[System\\\\(CurrentControlSet|ControlSet001)\\\\Enum\\\\ROOT\\\\VIGEMBUS\\\\0000\]"
+        with open(self.path / "system.reg", encoding="utf-8", errors="replace") as file:
+            return any(re.match(key, line, re.IGNORECASE) for line in file)
+
     def leftovers(self):
         """Registry keys that mention the driver or its pads."""
         keys = []
@@ -268,6 +274,8 @@ def describe(prefix):
         return "another ViGEmBus driver, not vigemtux"
     if kind == "none":
         return "not installed, but there are leftovers: run uninstall" if prefix.leftovers() else "not installed"
+    if not prefix.is_registered():
+        return "vigemtux was installed, but Wine has lost its record of it. Install it again."
     if not (HERE / "ViGEmBus.sys").is_file():
         return "vigemtux is installed"
     return "vigemtux is installed" + ("" if prefix.is_current() else ", in another version than this one")
