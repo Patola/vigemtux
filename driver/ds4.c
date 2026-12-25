@@ -333,9 +333,9 @@ static BOOLEAN ds4_set_output(struct pad *pad, const HID_XFER_PACKET *packet, st
     return TRUE;
 }
 
-static const WCHAR *const interfaces[] =
+static const struct pad_interface interfaces[] =
 {
-    L"\\??\\HID#VID_%04X&PID_%04X#" INSTANCE_ID_FORMAT L"#{4d1e55b2-f16f-11cf-88cb-001111000030}",
+    { L"HID#VID_%04X&PID_%04X#", HID_CLASS },
 };
 
 const struct pad_type ds4_pad_type =

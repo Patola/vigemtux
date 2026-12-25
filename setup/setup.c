@@ -223,13 +223,67 @@ static BOOL remove_device(HDEVINFO set, SP_DEVINFO_DATA *device)
     return SetupDiCallClassInstaller(DIF_REMOVE, set, device);
 }
 
-/* Windows and Wine remember every device they ever saw. Forget our pads, and
- * the ones Wine put on top of them, which have the same instance ID. */
+/* Windows and Wine remember every device they ever saw, and in a second place
+ * every interface of it that programs could open. This removes the interfaces
+ * that have a certain text, in capitals, in their name. */
+static int forget_interfaces(const WCHAR *text)
+{
+    static const WCHAR classes_path[] = L"System\\CurrentControlSet\\Control\\DeviceClasses";
+    WCHAR class_name[64], name[300];
+    HKEY classes, class;
+    DWORD i, j, size;
+    LSTATUS status;
+    int errors = 0;
+
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, classes_path, 0, KEY_ALL_ACCESS, &classes)) return failed("opening DeviceClasses");
+    for (i = 0; size = ARRAY_SIZE(class_name), !RegEnumKeyExW(classes, i, class_name, &size, NULL, NULL, NULL, NULL); i++)
+    {
+        if (RegOpenKeyExW(classes, class_name, 0, KEY_ALL_ACCESS, &class)) continue;
+        for (j = 0; size = ARRAY_SIZE(name), !RegEnumKeyExW(class, j, name, &size, NULL, NULL, NULL, NULL);)
+        {
+            wcsupr(name);
+            if (!wcsstr(name, text)) j++;
+            else if ((status = RegDeleteTreeW(class, name)))
+            {
+                SetLastError(status);
+                errors += failed("removing the interface of a pad");
+                j++;
+            }
+        }
+        RegCloseKey(class);
+    }
+    RegCloseKey(classes);
+    return errors;
+}
+
+/* The names of our pads, and of the devices Wine puts right on top of them. */
+static BOOL is_pad_name(const WCHAR *id)
+{
+    const WCHAR *instance = wcsrchr(id, '\\');
+    WCHAR upper[MAX_PATH];
+
+    if (!instance || wcslen(instance) >= ARRAY_SIZE(upper)) return FALSE;
+    wcsupr(wcscpy(upper, instance));
+    return !wcsncmp(upper, L"\\VIGEM&", 7) || wcsstr(upper, L"&VIGEM&");
+}
+
+/* Newer versions of Wine give the topmost devices, those that games open, names
+ * of their own. But they note down what each one sits on. */
+static BOOL sits_on_pad(HDEVINFO set, SP_DEVINFO_DATA *device)
+{
+    static const DEVPROPKEY parent_key = {{0x4340a6c5,0x93fa,0x4706,{0x97,0x2c,0x7b,0x64,0x80,0x08,0xa5,0xa7}},8};
+    WCHAR parent[MAX_PATH] = L"";
+    DEVPROPTYPE type;
+
+    return SetupDiGetDevicePropertyW(set, device, &parent_key, &type, (BYTE *)parent, sizeof(parent) - sizeof(WCHAR),
+                                     NULL, 0) && type == DEVPROP_TYPE_STRING && is_pad_name(parent);
+}
+
 static int forget_pads(void)
 {
+    WCHAR id[MAX_PATH], text[MAX_PATH + 2], *p;
     SP_DEVINFO_DATA device = { sizeof(device) };
     int count = 0, errors = 0;
-    WCHAR id[MAX_PATH], *instance;
     HDEVINFO set;
     DWORD i;
 
@@ -238,7 +292,12 @@ static int forget_pads(void)
     for (i = 0; SetupDiEnumDeviceInfo(set, i, &device); i++)
     {
         if (!SetupDiGetDeviceInstanceIdW(set, &device, id, ARRAY_SIZE(id), NULL)) continue;
-        if (!(instance = wcsrchr(id, '\\')) || wcsnicmp(instance + 1, L"VIGEM&", 6)) continue;
+        if (!is_pad_name(id) && !sits_on_pad(set, &device)) continue;
+
+        swprintf(text, ARRAY_SIZE(text), L"#%ls#", id);
+        for (p = wcsupr(text); *p; p++) if (*p == '\\') *p = '#';
+        errors += forget_interfaces(text);
+
         if (remove_device(set, &device)) count++;
         else
         {
@@ -249,6 +308,17 @@ static int forget_pads(void)
     SetupDiDestroyDeviceInfoList(set);
     printf("%d records of virtual pads removed\n", count);
     return errors;
+}
+
+/* What programs find the bus by. */
+static int forget_bus_interface(void)
+{
+    static const WCHAR path[] = L"System\\CurrentControlSet\\Control\\DeviceClasses\\{96E42B22-F5E9-42F8-B043-ED0F932F014F}";
+    LSTATUS status = RegDeleteTreeW(HKEY_LOCAL_MACHINE, path);
+
+    if (!status || status == ERROR_FILE_NOT_FOUND) return 0;
+    SetLastError(status);
+    return failed("removing the driver's interface");
 }
 
 static int delete_service(void)
@@ -267,43 +337,6 @@ static int delete_service(void)
     else if (GetLastError() != ERROR_SERVICE_DOES_NOT_EXIST) result = failed("opening the service");
     CloseServiceHandle(manager);
     return result;
-}
-
-/* Both the interfaces of the devices above and the one programs find the bus by. */
-static int forget_interfaces(void)
-{
-    static const WCHAR classes_path[] = L"System\\CurrentControlSet\\Control\\DeviceClasses";
-    static const WCHAR bus_class[] = L"{96E42B22-F5E9-42F8-B043-ED0F932F014F}";
-    WCHAR class_name[64], name[300];
-    HKEY classes, class;
-    int errors = 0;
-    DWORD i, j, size;
-    LSTATUS status;
-
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, classes_path, 0, KEY_ALL_ACCESS, &classes)) return failed("opening DeviceClasses");
-    status = RegDeleteTreeW(classes, bus_class);
-    if (status && status != ERROR_FILE_NOT_FOUND)
-    {
-        SetLastError(status);
-        errors += failed("removing the driver's interface");
-    }
-    for (i = 0; size = ARRAY_SIZE(class_name), !RegEnumKeyExW(classes, i, class_name, &size, NULL, NULL, NULL, NULL); i++)
-    {
-        if (RegOpenKeyExW(classes, class_name, 0, KEY_ALL_ACCESS, &class)) continue;
-        for (j = 0; size = ARRAY_SIZE(name), !RegEnumKeyExW(class, j, name, &size, NULL, NULL, NULL, NULL);)
-        {
-            wcsupr(name);
-            if (!wcsstr(name, L"#VIGEM&") || (status = RegDeleteTreeW(class, name))) j++;
-            if (wcsstr(name, L"#VIGEM&") && status)
-            {
-                SetLastError(status);
-                errors += failed("removing the interface of a pad");
-            }
-        }
-        RegCloseKey(class);
-    }
-    RegCloseKey(classes);
-    return errors;
 }
 
 static int delete_file(const WCHAR *directory, const WCHAR *name)
@@ -362,7 +395,8 @@ static int uninstall(void)
 
     if (for_each_bus(remove_device) < 0) errors += failed("removing the bus device");
     errors += forget_pads();
-    errors += forget_interfaces();
+    errors += forget_interfaces(L"#VIGEM&"); /* in case one outlived its device */
+    errors += forget_bus_interface();
     errors += delete_service();
     errors += delete_files();
 

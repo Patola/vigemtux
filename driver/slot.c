@@ -21,32 +21,140 @@ static BOOLEAN link_exists(const WCHAR *path)
     return TRUE;
 }
 
-static void interface_path(const struct pad *pad, ULONG index, WCHAR *path, ULONG size)
+static BOOLEAN open_key(HANDLE *key, const WCHAR *path)
 {
-    _snwprintf(path, size, pad->type->interfaces[index], pad->vid, pad->pid, pad->serial);
-    path[size - 1] = 0;
+    OBJECT_ATTRIBUTES attributes;
+    UNICODE_STRING name;
+
+    RtlInitUnicodeString(&name, path);
+    InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    return NT_SUCCESS(ZwOpenKey(key, KEY_READ, &attributes));
+}
+
+#define CONTROL_SET L"\\Registry\\Machine\\System\\CurrentControlSet"
+#define MAX_PATH_LENGTH 256
+
+/* The devices of one class that are there now. A class key also remembers all
+ * those that once were. */
+struct interface_list
+{
+    HANDLE key;
+    ULONG index;
+    WCHAR path[4 + MAX_PATH_LENGTH]; /* \??\HID#device#instance#{class} */
+};
+
+static BOOLEAN open_interfaces(struct interface_list *list, const WCHAR *class)
+{
+    WCHAR path[128];
+
+    list->index = 0;
+    _snwprintf(path, ARRAY_SIZE(path), CONTROL_SET L"\\Control\\DeviceClasses\\%ls", class);
+    return open_key(&list->key, path);
+}
+
+static BOOLEAN next_interface(struct interface_list *list)
+{
+    union
+    {
+        KEY_BASIC_INFORMATION info;
+        UCHAR space[sizeof(KEY_BASIC_INFORMATION) + MAX_PATH_LENGTH * sizeof(WCHAR)];
+    } buffer;
+    ULONG size, length;
+
+    for (;;)
+    {
+        NTSTATUS status = ZwEnumerateKey(list->key, list->index++, KeyBasicInformation, &buffer, sizeof(buffer), &size);
+
+        if (status == STATUS_BUFFER_OVERFLOW) continue; /* not one of ours, nor a pad */
+        if (!NT_SUCCESS(status)) return FALSE;
+
+        length = buffer.info.NameLength / sizeof(WCHAR);
+        if (length < 4 || length > MAX_PATH_LENGTH) continue;
+        memcpy(list->path, buffer.info.Name, length * sizeof(WCHAR));
+        list->path[length] = 0;
+        memcpy(list->path, L"\\??\\", 4 * sizeof(WCHAR)); /* in the registry it is ##?# */
+        if (link_exists(list->path)) return TRUE;
+    }
+}
+
+/* Does the name of a device end with the name of the pad? */
+static BOOLEAN ends_with_pad(const struct pad *pad, const WCHAR *name, SIZE_T length)
+{
+    WCHAR instance[16];
+    SIZE_T size = _snwprintf(instance, ARRAY_SIZE(instance), INSTANCE_ID_FORMAT, pad->serial);
+
+    if (length < size || _wcsnicmp(name + length - size, instance, size)) return FALSE;
+    return length == size || name[length - size - 1] == '&' || name[length - size - 1] == '\\';
+}
+
+/*
+ * Did Wine make this device, "\??\HID#device#instance#{class}", out of the pad?
+ *
+ * Wine up to 11.0 gives a HID device the instance name of the device below it,
+ * and so that of the pad. Later ones make up a name, but also keep a record of
+ * what each device sits on: that is the pad, or in the case of an Xbox pad a
+ * device of Wine's driver, whose name still ends with that of the pad.
+ */
+static BOOLEAN is_made_of(const struct pad *pad, const struct pad_interface *kind, const WCHAR *path)
+{
+    static const WCHAR parent_property[] = L"\\Properties\\{4340a6c5-93fa-4706-972c-7b648008a5a7}\\0008";
+    union
+    {
+        KEY_VALUE_PARTIAL_INFORMATION info;
+        UCHAR space[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + MAX_PATH_LENGTH * sizeof(WCHAR)];
+    } buffer;
+    WCHAR device[64], name[ARRAY_SIZE(CONTROL_SET) + MAX_PATH_LENGTH + ARRAY_SIZE(parent_property) + 8];
+    const WCHAR *instance, *end, *parent;
+    UNICODE_STRING no_name = { 0 };
+    BOOLEAN found = FALSE;
+    ULONG size, length;
+    WCHAR *p;
+    HANDLE key;
+
+    path += 4;
+    length = _snwprintf(device, ARRAY_SIZE(device), kind->device, pad->vid, pad->pid);
+    if (_wcsnicmp(path, device, length)) return FALSE;
+    instance = path + length;
+    if (!(end = wcschr(instance, '#'))) return FALSE;
+    if (ends_with_pad(pad, instance, end - instance)) return TRUE;
+
+    _snwprintf(name, ARRAY_SIZE(name), CONTROL_SET L"\\Enum\\%.*ls%ls", (int)(end - path), path, parent_property);
+    for (p = name; *p; p++) if (*p == '#') *p = '\\';
+    if (!open_key(&key, name)) return FALSE;
+    if (NT_SUCCESS(ZwQueryValueKey(key, &no_name, KeyValuePartialInformation, &buffer, sizeof(buffer), &size)))
+    {
+        parent = (const WCHAR *)buffer.info.Data;
+        length = buffer.info.DataLength / sizeof(WCHAR);
+        while (length && !parent[length - 1]) length--;
+        found = ends_with_pad(pad, parent, length);
+    }
+    ZwClose(key);
+    return found;
 }
 
 BOOLEAN pad_interfaces_exist(const struct pad *pad)
 {
-    WCHAR path[128];
+    struct interface_list list;
+    BOOLEAN found = TRUE;
     ULONG i;
 
-    for (i = 0; i < pad->type->interface_count; i++)
+    for (i = 0; i < pad->type->interface_count && found; i++)
     {
-        interface_path(pad, i, path, ARRAY_SIZE(path));
-        if (!link_exists(path)) return FALSE;
+        if (!open_interfaces(&list, pad->type->interfaces[i].class)) return FALSE;
+        do found = next_interface(&list);
+        while (found && !is_made_of(pad, &pad->type->interfaces[i], list.path));
+        ZwClose(list.key);
     }
-    return TRUE;
+    return found;
 }
 
-/* Steam's own virtual pads have their player number in their name. */
+/* In Proton, Steam's own virtual pads have their player number in their name. */
 static ULONG steam_slot(const WCHAR *path)
 {
     static const WCHAR prefix[] = L"\\??\\HID#VID_28DE&PID_11FF&XI_";
     const ULONG length = ARRAY_SIZE(prefix) - 1;
 
-    if (_wcsnicmp(path, prefix, length)) return XINPUT_SLOTS;
+    if (!wine.numbers_steam_pads || _wcsnicmp(path, prefix, length)) return XINPUT_SLOTS;
     if (path[length] != '0' || path[length + 1] < '0' || path[length + 1] >= '0' + XINPUT_SLOTS)
         return XINPUT_SLOTS;
     if (path[length + 2] != '#') return XINPUT_SLOTS;
@@ -65,51 +173,26 @@ static ULONG steam_slot(const WCHAR *path)
  */
 LONG xinput_slot(const struct pad *pad)
 {
-    static const WCHAR key_name[] = L"\\Registry\\Machine\\System\\CurrentControlSet\\Control"
-                                    L"\\DeviceClasses\\{6c53d5fd-6480-440f-b618-476750c5e1a6}";
     enum { FREE, TAKEN, OURS } slots[XINPUT_SLOTS] = { FREE };
-    union
-    {
-        KEY_BASIC_INFORMATION info;
-        UCHAR space[sizeof(KEY_BASIC_INFORMATION) + 256 * sizeof(WCHAR)];
-    } buffer;
-    OBJECT_ATTRIBUTES attributes;
-    WCHAR ours[128], *path;
-    UNICODE_STRING name;
-    ULONG i, slot, wanted, size;
-    HANDLE key;
+    struct interface_list list;
+    ULONG i, slot, wanted;
 
     if (pad->type->target_type != VIGEM_TARGET_XBOX360) return -1;
-    interface_path(pad, 0, ours, ARRAY_SIZE(ours));
+    if (!open_interfaces(&list, XINPUT_CLASS)) return -1;
 
-    RtlInitUnicodeString(&name, key_name);
-    InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
-    if (!NT_SUCCESS(ZwOpenKey(&key, KEY_READ, &attributes))) return -1;
-
-    for (i = 0;; i++)
+    while (next_interface(&list))
     {
-        NTSTATUS status = ZwEnumerateKey(key, i, KeyBasicInformation, &buffer,
-                                         sizeof(buffer) - sizeof(WCHAR), &size);
-        if (status == STATUS_BUFFER_OVERFLOW) continue; /* not one of ours, nor a pad */
-        if (!NT_SUCCESS(status)) break;
-
-        path = buffer.info.Name;
-        if (buffer.info.NameLength < 4 * sizeof(WCHAR)) continue;
-        path[buffer.info.NameLength / sizeof(WCHAR)] = 0;
-        memcpy(path, L"\\??\\", 4 * sizeof(WCHAR)); /* in the registry it is ##?# */
-        if (!link_exists(path)) continue;
-
         for (slot = 0; slot < XINPUT_SLOTS && slots[slot] != FREE; slot++) {}
-        wanted = steam_slot(path);
+        wanted = steam_slot(list.path);
         if (wanted < XINPUT_SLOTS && wanted != slot)
         {
             if (slot < XINPUT_SLOTS) slots[slot] = slots[wanted];
             slot = wanted;
         }
         if (slot == XINPUT_SLOTS) break;
-        slots[slot] = _wcsnicmp(path, ours, ARRAY_SIZE(ours)) ? TAKEN : OURS;
+        slots[slot] = is_made_of(pad, &pad->type->interfaces[0], list.path) ? OURS : TAKEN;
     }
-    ZwClose(key);
+    ZwClose(list.key);
 
     for (i = 0; i < XINPUT_SLOTS; i++) if (slots[i] == OURS) return i;
     return -1;

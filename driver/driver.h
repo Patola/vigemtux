@@ -67,6 +67,12 @@ struct output_queue
 
 struct pad;
 
+struct pad_interface
+{
+    const WCHAR *device;    /* a format for vendor and product */
+    const WCHAR *class;     /* the GUID, as text */
+};
+
 struct pad_type
 {
     ULONG target_type;
@@ -74,7 +80,7 @@ struct pad_type
     const WCHAR *manufacturer;
     USHORT default_vid, default_pid, version;
     const WCHAR *compatible_ids;        /* MULTI_SZ */
-    const WCHAR *const *interfaces;     /* formats; the pad is ready once all exist */
+    const struct pad_interface *interfaces; /* the pad is ready once all exist */
     ULONG interface_count;
     const UCHAR *report_descriptor;
     USHORT report_descriptor_size;
@@ -186,10 +192,19 @@ NTSTATUS pad_pnp(struct pad *pad, IRP *irp);
 NTSTATUS pad_internal_ioctl(struct pad *pad, IRP *irp);
 
 /* xbox.c, ds4.c */
-void xbox_init(void);
 void xbox_translate(const struct xusb_report *report, UCHAR *out);
 
+/* wine.c */
+extern struct wine
+{
+    BOOLEAN old_gamepad_layout; /* from before Wine 10.13 */
+    BOOLEAN numbers_steam_pads; /* Proton's special treatment of Steam's own virtual pads */
+} wine;
+void wine_init(void);
+
 /* slot.c */
+#define HID_CLASS L"{4d1e55b2-f16f-11cf-88cb-001111000030}"
+#define XINPUT_CLASS L"{6c53d5fd-6480-440f-b618-476750c5e1a6}" /* Wine's own */
 #define INSTANCE_ID_FORMAT L"VIGEM&%02u"
 BOOLEAN pad_interfaces_exist(const struct pad *pad);
 LONG xinput_slot(const struct pad *pad); /* -1 if it has none */

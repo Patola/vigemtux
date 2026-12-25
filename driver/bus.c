@@ -87,7 +87,8 @@ static void check_setup(struct bus *bus, struct pad *pad, ULONG elapsed, KIRQL *
 
     if (exist)
     {
-        LOG("pad %u is ready after %u ms\n", pad->serial, pad->setup_ms);
+        if (slot >= 0) LOG("pad %u is ready, player %d\n", pad->serial, (int)slot + 1);
+        else LOG("pad %u is ready\n", pad->serial);
         pad->settled = TRUE;
         setup_finished(pad, STATUS_SUCCESS, slot, done);
     }

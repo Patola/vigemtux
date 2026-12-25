@@ -1,0 +1,180 @@
+# vigemtux
+
+ViGEmBus for games that run on Linux with Wine or Proton.
+
+Many Windows mods and tools make a virtual Xbox 360 or DualShock 4 controller
+with the [ViGEmBus](https://github.com/nefarius/ViGEmBus) driver. That driver
+can't run in Wine. vigemtux is a driver that can, and that looks the same to
+those programs: they find it, plug in their pad and move its sticks, and the
+game sees a controller. The programs don't have to be changed.
+
+It is a new program, not a port. The driver runs inside Wine only, needs no root
+and changes nothing outside the prefix of the one game you install it for. (A
+prefix is the folder where Wine keeps the Windows side of a game.)
+
+## Is it for me?
+
+Yes, if a mod for a Windows game tells you to install ViGEmBus, and you play the
+game with Proton. **The program that makes the pad and the game have to run in
+the same prefix.** Mods inside the game always do.
+
+No, if you want a virtual pad for all of Linux. The pad exists only inside that
+one prefix. Running DS4Windows in Wine and playing a native Linux game, or a
+game in another prefix, does not work and is not planned.
+
+## What works
+
+| | |
+| --- | --- |
+| Xbox 360 pad: sticks, triggers, all buttons | works |
+| Read by the game through XInput, Raw Input or HID | works |
+| Rumble, from the game back to the program | works |
+| Player number (LED and `vigem_target_x360_get_user_index`) | works, see [below](#which-player-am-i) |
+| Several pads, several programs at once | works |
+| 32-bit programs and games | works, in the 64-bit prefixes Proton makes |
+| DualShock 4 pad: input, rumble, light bar, raw reports | works in tests as a HID device; not tried with a game |
+| Steam Input's own pad next to it | works in a simulated test, see [below](#which-player-am-i) |
+| 32-bit prefixes | don't work |
+| Wine older than 8.0 | not tried |
+| Audio of the DualShock 4 | is missing, as in ViGEmBus |
+
+"Works" means that the automated tests check it. They cover the driver and the
+original `ViGEmClient.dll`, not real games.
+
+These passed all of the tests: Proton 11.0, 10.0, 9.0 and Hotfix, GE-Proton
+11-14, 10-34, 9-26 and 8-32, proton-cachyos 11.0, and Wine 11.23 without Proton.
+
+## Install
+
+You need a build of it, see [Building](#building). There are no releases yet.
+
+1. Start the game once with Proton, so that it has a prefix, and close it.
+2. Look up its Steam app ID. It is the number in the address of its store page.
+3. Install, here for app 5356470:
+
+   ```sh
+   dist/vigemtux install 5356470
+   ```
+
+The installer uses the Proton that last ran the game. When it is done, it plugs
+in a pad and checks that XInput sees it move. If that fails, it takes everything
+out again.
+
+It refuses to do anything while the game is running, and if the prefix has a
+real ViGEmBus already.
+
+For a game that isn't from Steam, give the path of its prefix instead of the
+number. If it isn't Proton's prefix, also say which wine to use:
+
+```sh
+dist/vigemtux install ~/Games/some-game --wine /usr/bin/wine
+```
+
+`dist/vigemtux status 5356470` tells whether it is installed. Without a number
+it lists all Steam games that have it. To update, install again. When Proton
+updates itself, vigemtux stays installed.
+
+**Don't run the mod's own ViGEmBus installer.** You don't need it.
+
+## Uninstall
+
+```sh
+dist/vigemtux uninstall 5356470
+```
+
+This removes the driver, its settings, and the records Wine keeps of every pad
+that was ever plugged in. The one thing that stays is that Wine's own driver for
+XInput pads is registered, if it wasn't before. Wine does that by itself
+whenever it first sees a controller.
+
+## Which player am I?
+
+Windows gives every Xbox pad a player number. In Wine, each program that uses
+XInput hands out the numbers by itself, lowest free number first.
+
+If Steam Input is on for the game and you have a real controller connected,
+Steam adds a virtual pad of its own, and Proton always gives that one the number
+Steam chose for it. So Steam's pad is player 1, and vigemtux's pad is player 2.
+Many games listen to any pad. For one that only listens to player 1, turn Steam
+Input off: in the game's properties in Steam, under *Controller*, choose
+*Disable Steam Input*.
+
+When a program asks for its pad's number, the driver answers with the one a game
+would give it that starts at that moment. A game that was already running, and
+saw several pads come and go, may count differently.
+
+Wine without Proton treats Steam's pad like any other, so there the order is up
+to Wine.
+
+## If it doesn't work
+
+- **The mod says ViGEmBus is not installed:** check with `status`. If the
+  prefix was deleted in the meantime, install again.
+- **The game ignores the pad:** many games only listen while their window has
+  the focus. Click into it once.
+- **To see what the driver does,** add `PROTON_LOG=1` to the launch options and
+  look for `vigemtux:` in `~/steam-<app ID>.log`. It notes when it starts, and
+  when a pad is plugged in, ready (with its player number), and unplugged.
+
+## How it works
+
+ViGEmBus emulates a USB device, and Microsoft's own drivers make a controller
+out of it. Wine doesn't have those, but it has its own: `winexinput.sys` for
+Xbox pads and `winehid.sys` for others. vigemtux has the interface of ViGEmBus
+on one side and feeds Wine's drivers on the other.
+
+`ViGEmBus.sys` is a plain kernel driver, but in Wine a kernel driver is a normal
+program without special rights. It only calls functions that Windows has too.
+
+| | |
+| --- | --- |
+| [driver/bus.c](driver/bus.c) | the side programs talk to |
+| [driver/pad.c](driver/pad.c) | one pad, and the reports that go through it |
+| [driver/xbox.c](driver/xbox.c), [driver/ds4.c](driver/ds4.c) | what each kind of pad looks like |
+| [driver/slot.c](driver/slot.c) | finds out what Wine made of a pad |
+| [driver/wine.c](driver/wine.c) | finds out what this version of Wine expects |
+| [setup/setup.c](setup/setup.c) | the part of the installer that runs in Wine |
+| [setup/vigemtux](setup/vigemtux) | the part that runs on Linux |
+
+Wine changed how its own drivers describe a gamepad in version 10.13, and some
+builds of Proton 10 have that change as well. vigemtux finds out when it starts,
+and does it the way this Wine expects.
+
+It differs from ViGEmBus in a few places:
+
+- An Xbox pad repeats its state when a game opens it through XInput, so that a
+  stick that is held at that moment counts.
+- A request for rumble of a pad that is gone ends as "cancelled", not as "no such
+  device". `ViGEmClient.dll` would ask again without a pause otherwise.
+- If a program is slow to read, stick movements in between are left out. Button
+  presses are not.
+
+## Building
+
+You need the mingw-w64 compiler for 64 and 32 bits. On Arch that is
+`mingw-w64-gcc`, on Debian and Ubuntu `gcc-mingw-w64`, on Fedora
+`mingw64-gcc mingw32-gcc`.
+
+```sh
+./build.sh
+```
+
+The result is in `dist/`. You can copy that folder anywhere; it is complete.
+
+To test it, with `xvfb-run` installed:
+
+```sh
+tests/run.sh "$HOME/.local/share/Steam/steamapps/common/Proton 11.0"
+```
+
+This makes a scratch prefix, installs, runs all tests, uninstalls, and compares
+the prefix with one that never had the driver. Your games and your screen are
+left alone. It takes two to four minutes. Set `VIGEMCLIENT` to the path of a
+`ViGEmClient.dll` from a mod to include the original library.
+
+## Licence
+
+BSD 3-Clause, see [LICENSE](LICENSE), like ViGEmBus. The descriptions of the
+DualShock 4 in `driver/ds4.c` come from there. ViGEmBus is the work of Benjamin
+Höglinger-Stelzer (Nefarius) and contributors. This project isn't connected
+with them, so please don't report problems with it there.

@@ -169,34 +169,6 @@ static UCHAR hat_position(USHORT buttons)
     return positions[y + 1][x + 1];
 }
 
-/* Not in the headers. In Wine, class 1000 starts with the version, "11.0". */
-#define SystemWineVersionInformation 1000
-NTSYSAPI NTSTATUS NTAPI ZwQuerySystemInformation(ULONG class, void *buffer, ULONG size, ULONG *needed);
-
-/* Wine changed its mind in 10.13 about how a gamepad reports: "up" was the
- * lowest value of a stick and is now the highest, and the guide button was
- * number 11 and is now apart from the others. Nothing but the version tells
- * which one its xinput expects. All of Proton 8, 9 and 10 is older. */
-static BOOLEAN old_layout;
-
-void xbox_init(void)
-{
-    char version[256] = "";
-    int major = 0, minor = 0;
-    const char *p;
-
-    /* Asking ntdll.dll directly isn't possible: Wine doesn't take a file that
-     * imports it for a driver. */
-    ZwQuerySystemInformation(SystemWineVersionInformation, version, sizeof(version) - 1, NULL);
-    if (*version < '0' || *version > '9') return;
-
-    for (p = version; *p >= '0' && *p <= '9'; p++) major = major * 10 + *p - '0';
-    if (*p == '.') for (p++; *p >= '0' && *p <= '9'; p++) minor = minor * 10 + *p - '0';
-
-    old_layout = major < 10 || (major == 10 && minor < 13);
-    LOG("Wine %s, %s gamepad layout\n", version, old_layout ? "old" : "new");
-}
-
 void xbox_translate(const struct xusb_report *report, UCHAR *out)
 {
     struct xbox_input *input = (struct xbox_input *)out;
@@ -215,7 +187,9 @@ void xbox_translate(const struct xusb_report *report, UCHAR *out)
     for (i = 0; i < ARRAY_SIZE(button_order); i++)
         if (report->buttons & button_order[i]) input->buttons |= 1 << i;
 
-    if (old_layout)
+    /* Before Wine 10.13, "up" was the lowest value of a stick instead of the
+     * highest, and the guide button was number 11 instead of apart. */
+    if (wine.old_gamepad_layout)
     {
         input->ly = -input->ly - 1;
         input->ry = -input->ry - 1;
@@ -264,11 +238,11 @@ static BOOLEAN xbox_set_output(struct pad *pad, const HID_XFER_PACKET *packet, s
     return TRUE;
 }
 
-static const WCHAR *const interfaces[] =
+static const struct pad_interface interfaces[] =
 {
     /* What Wine's xinput opens, and what everything else opens. */
-    L"\\??\\HID#VID_%04X&PID_%04X&XI_00#" INSTANCE_ID_FORMAT L"#{6c53d5fd-6480-440f-b618-476750c5e1a6}",
-    L"\\??\\HID#VID_%04X&PID_%04X&IG_00#" INSTANCE_ID_FORMAT L"#{4d1e55b2-f16f-11cf-88cb-001111000030}",
+    { L"HID#VID_%04X&PID_%04X&XI_00#", XINPUT_CLASS },
+    { L"HID#VID_%04X&PID_%04X&IG_00#", HID_CLASS },
 };
 
 const struct pad_type xbox_pad_type =

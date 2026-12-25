@@ -78,7 +78,7 @@ static void NTAPI unload(DRIVER_OBJECT *driver)
 
 NTSTATUS NTAPI DriverEntry(DRIVER_OBJECT *driver, UNICODE_STRING *path)
 {
-    xbox_init();
+    wine_init();
     driver->DriverExtension->AddDevice = add_device;
     driver->DriverUnload = unload;
     driver->MajorFunction[IRP_MJ_PNP] = dispatch_pnp;
