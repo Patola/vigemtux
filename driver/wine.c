@@ -64,6 +64,7 @@ void wine_init(void)
     if (*p == '.') for (p++; *p >= '0' && *p <= '9'; p++) minor = minor * 10 + *p - '0';
     /* It still helps if somebody built Wine without messages. */
     wine.old_gamepad_layout = p != version && (major < 10 || (major == 10 && minor < 13));
+    wine.makes_up_names = major > 11 || (major == 11 && minor > 0);
 
     if ((xinput = read_xinput(&size)))
     {

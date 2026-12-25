@@ -199,6 +199,7 @@ extern struct wine
 {
     BOOLEAN old_gamepad_layout; /* from before Wine 10.13 */
     BOOLEAN numbers_steam_pads; /* Proton's special treatment of Steam's own virtual pads */
+    BOOLEAN makes_up_names; /* for HID devices, instead of using that of the device below; after 11.0 */
 } wine;
 void wine_init(void);
 
@@ -212,6 +213,7 @@ BOOLEAN pad_interfaces_exist(const struct pad *pad);
 void announce_interface(const WCHAR *class, const WCHAR *device);
 void hide_interface(const WCHAR *class, const WCHAR *device);
 void announce_pad(const struct pad *pad);
+void check_announcement(const struct pad *pad);
 LONG xinput_slot(const struct pad *pad); /* -1 if it has none */
 
 #endif

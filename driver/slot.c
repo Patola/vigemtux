@@ -254,6 +254,13 @@ void hide_interface(const WCHAR *class, const WCHAR *device)
     ZwClose(key);
 }
 
+static void name_interface(const struct pad *pad, const struct pad_interface *kind, WCHAR *device, ULONG size)
+{
+    ULONG length = _snwprintf(device, size, kind->device, pad->vid, pad->pid);
+
+    _snwprintf(device + length, size - length, INSTANCE_ID_FORMAT L"#", pad->serial);
+}
+
 /* Do that for the game controllers Wine is going to make out of a pad. */
 void announce_pad(const struct pad *pad)
 {
@@ -264,10 +271,8 @@ void announce_pad(const struct pad *pad)
     for (i = 0; i < pad->type->interface_count; i++)
     {
         const struct pad_interface *kind = &pad->type->interfaces[i];
-        ULONG length = _snwprintf(device, ARRAY_SIZE(device), kind->device, pad->vid, pad->pid);
 
-        /* Wine after 11.0 makes up a name of its own. That one is only known if
-         * the pad was there before. */
+        /* What is left from the last time may have a name that Wine made up. */
         if (open_interfaces(&list, kind->class, FALSE))
         {
             while (next_interface(&list))
@@ -279,8 +284,44 @@ void announce_pad(const struct pad *pad)
             ZwClose(list.key);
         }
 
-        _snwprintf(device + length, ARRAY_SIZE(device) - length, INSTANCE_ID_FORMAT L"#", pad->serial);
+        if (wine.makes_up_names) continue; /* and there is no telling which */
+        name_interface(pad, kind, device, ARRAY_SIZE(device));
         announce_interface(kind->class, device);
+    }
+}
+
+/*
+ * Called when the pad is ready. If Wine gave its devices other names than those
+ * announced, take the announcement back: XInput stops looking for pads when it
+ * comes to a device that isn't there. The version tells which Wine does that,
+ * but Proton often has newer parts than its version says.
+ */
+void check_announcement(const struct pad *pad)
+{
+    WCHAR device[80], path[4 + 80 + 40];
+    HANDLE key;
+    ULONG i;
+
+    for (i = 0; i < pad->type->interface_count; i++)
+    {
+        const struct pad_interface *kind = &pad->type->interfaces[i];
+
+        name_interface(pad, kind, device, ARRAY_SIZE(device));
+        _snwprintf(path, ARRAY_SIZE(path), L"\\??\\%ls%ls", device, kind->class);
+        if (link_exists(path)) return;
+    }
+
+    wine.makes_up_names = TRUE;
+    for (i = 0; i < pad->type->interface_count; i++)
+    {
+        const struct pad_interface *kind = &pad->type->interfaces[i];
+
+        _snwprintf(path, ARRAY_SIZE(path), CONTROL_SET L"\\Control\\DeviceClasses\\%ls", kind->class);
+        if (!create_key(NULL, path, REG_OPTION_NON_VOLATILE, &key)) continue;
+        name_interface(pad, kind, device, ARRAY_SIZE(device));
+        _snwprintf(path, ARRAY_SIZE(path), L"##?#%ls%ls", device, kind->class);
+        delete_key(key, path);
+        ZwClose(key);
     }
 }
 

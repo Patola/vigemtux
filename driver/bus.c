@@ -104,7 +104,11 @@ static void check_setup(struct bus *bus, struct pad *pad, ULONG elapsed, KIRQL *
     if (pad->reported)
     {
         KeReleaseSpinLock(&bus->lock, *irql);
-        if ((exist = pad_interfaces_exist(pad))) slot = xinput_slot(pad);
+        if ((exist = pad_interfaces_exist(pad)))
+        {
+            check_announcement(pad);
+            slot = xinput_slot(pad);
+        }
         KeAcquireSpinLock(&bus->lock, irql);
     }
 

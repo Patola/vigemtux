@@ -5,6 +5,7 @@
 #
 #   tests/run.sh [PROTON]     a Proton folder, or a wine program
 #
+# UMU=1                               lay the prefix out like umu does
 # VIGEMCLIENT=/path/ViGEmClient.dll   also test with the real client library
 # TEST_DIR=/path                      where to put the scratch prefixes
 set -u
@@ -41,14 +42,22 @@ in_prefix() { WINEPREFIX=$work/a/pfx run "$@"; }
 echo "$wine"
 mkdir -p "$work/a"
 if [ -x "$proton/proton" ]; then
+    [ -z "${UMU:-}" ] || ln -s . "$work/a/pfx"
     # Proton makes its prefixes itself, and notes down there who it is.
     run "new prefix" env STEAM_COMPAT_DATA_PATH="$work/a" \
         STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.local/share/Steam" "$proton/proton" run cmd /c exit
-    installer() { run "$1" "$here/dist/vigemtux" "$2" "$work/a"; }
+    directory=$work/a program=$proton/proton
 else
     in_prefix "new prefix" "$wine" wineboot -u
-    installer() { run "$1" "$here/dist/vigemtux" "$2" "$work/a" --wine "$wine"; }
+    directory=$work/a/pfx program=$wine
 fi
+# The installer finds it like a game from Epic or GOG, by the settings of Heroic.
+mkdir -p "$work/home/.config/heroic/GamesConfig" "$work/home/.config/heroic/store_cache"
+echo "{\"abc\": {\"winePrefix\": \"$directory\", \"wineVersion\": {\"bin\": \"$program\"}}}" \
+    > "$work/home/.config/heroic/GamesConfig/abc.json"
+echo '{"library": [{"app_name": "abc", "title": "The Test Game"}]}' \
+    > "$work/home/.config/heroic/store_cache/legendary_library.json"
+installer() { run "$1" env HOME="$work/home" "$here/dist/vigemtux" "$2" test game; }
 cp -a "$work/a" "$work/b"
 
 installer "install" install
@@ -64,8 +73,7 @@ done
 if [ -n "${VIGEMCLIENT:-}" ]; then
     in_prefix "real ViGEmClient.dll" "$wine" "$here/build/client-test-64.exe" "Z:${VIGEMCLIENT//\//\\}"
 fi
-# If Wine remembered these after the end, it might delete the driver's record.
-run "nothing for Wine to clean up" sh -c '! grep -i "DeviceClasses.*\(vigem\|&IG_\|&XI_\)" "$1"' - "$work/a/pfx/system.reg"
+in_prefix "nothing for Wine to clean up" "$here/tests/check-records.sh" "$wine" "$here/dist"
 installer "install over an old one" install
 installer "uninstall" uninstall
 
