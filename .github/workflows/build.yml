@@ -75,6 +75,7 @@ jobs:
 
   # Does the package install with everything it needs, and go away again?
   install:
+    name: install on ${{ matrix.image }}
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 20

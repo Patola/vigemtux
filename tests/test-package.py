@@ -42,7 +42,9 @@ version = folder[len("vigemtux-"):]
 # Packages name the Python of the distribution, and not whichever comes first.
 wanted["vigemtux"] = b"#!/usr/bin/python3\n" + wanted["vigemtux"].split(b"\n", 1)[1]
 
-check("the command is there", shutil.which("vigemtux") == "/usr/bin/vigemtux", shutil.which("vigemtux"))
+# Not the path itself: some distributions have /usr/sbin as another name of /usr/bin.
+check("the command is there", os.path.realpath(shutil.which("vigemtux") or "") == str(INSTALLED / "vigemtux"),
+      shutil.which("vigemtux"))
 with tempfile.TemporaryDirectory() as home:
     output = run("--version", home=home)
     check("version", output == version, output)
@@ -51,6 +53,7 @@ with tempfile.TemporaryDirectory() as home:
     prefix = Path(home, "prefix")
     for directory in (heroic / "GamesConfig", heroic / "store_cache", prefix / "drive_c"):
         directory.mkdir(parents=True)
+    (prefix / "system.reg").write_text("WINE REGISTRY Version 2\n#arch=win64\n")
     (heroic / "GamesConfig/abc.json").write_text(json.dumps(
         {"abc": {"winePrefix": str(prefix), "wineVersion": {"bin": "/usr/bin/wine"}}}))
     (heroic / "store_cache/legendary_library.json").write_text(json.dumps(
