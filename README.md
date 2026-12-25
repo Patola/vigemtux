@@ -185,7 +185,8 @@ You need the mingw-w64 compiler for 64 and 32 bits. On Arch that is
 The result is in `dist/`. That is the same folder as in a release, so install
 from there, or copy it anywhere.
 
-To test it, with `xvfb-run` installed:
+To test it, you need `xvfb-run`, and 64-bit and 32-bit libraries for X11 (on
+Arch, `lib32-libx11` and `lib32-libxext`):
 
 ```sh
 tests/run.sh "$HOME/.local/share/Steam/steamapps/common/Proton 11.0"
