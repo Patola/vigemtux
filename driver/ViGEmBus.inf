@@ -30,6 +30,10 @@ ServiceBinary=%12%\ViGEmBus.sys
 ServiceType=1
 StartType=3
 ErrorControl=1
+; The group of Wine's own controller drivers. Wine runs one process for a group,
+; and each process numbers its HID devices from the start. In another group, a
+; pad and a real device could get the same number, and Raw Input mixes them up.
+LoadOrderGroup=WinePlugPlay
 
 [Files]
 ViGEmBus.sys

@@ -204,6 +204,9 @@ static BOOLEAN create_key(HANDLE parent, const WCHAR *path, ULONG options, HANDL
  * the start. Programs don't see it before Wine adds the name of the device. And
  * the key is volatile, so nothing is left the next time the prefix starts.
  *
+ * Wine only looks whether that value is 0, and writes 1. It is 2 here, so that it
+ * still changes when the device is ready: Raw Input waits for a change.
+ *
  * The device is given like in "ROOT#VIGEMBUS#0000#".
  */
 void announce_interface(const WCHAR *class, const WCHAR *device)
@@ -212,7 +215,7 @@ void announce_interface(const WCHAR *class, const WCHAR *device)
     HANDLE class_key, key, reference, control;
     UNICODE_STRING name;
     WCHAR path[128];
-    ULONG one = 1;
+    ULONG early = 2;
 
     _snwprintf(path, ARRAY_SIZE(path), CONTROL_SET L"\\Control\\DeviceClasses\\%ls", class);
     if (!create_key(NULL, path, REG_OPTION_NON_VOLATILE, &class_key)) return;
@@ -226,7 +229,7 @@ void announce_interface(const WCHAR *class, const WCHAR *device)
             if (create_key(reference, L"Control", REG_OPTION_VOLATILE, &control))
             {
                 RtlInitUnicodeString(&name, linked);
-                ZwSetValueKey(control, &name, 0, REG_DWORD, &one, sizeof(one));
+                ZwSetValueKey(control, &name, 0, REG_DWORD, &early, sizeof(early));
                 ZwClose(control);
             }
             ZwClose(reference);

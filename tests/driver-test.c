@@ -997,7 +997,7 @@ done:
 
 /* ---- Raw Input, which only reaches a window in the foreground ---- */
 
-static struct { int reports, presses; BOOL down; UCHAR last[64]; UINT size; HANDLE device; } raw;
+static struct { int messages, reports, presses; BOOL down; UCHAR last[64]; UINT size; HANDLE device; } raw;
 
 static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
 {
@@ -1007,6 +1007,7 @@ static LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LP
     char name[256] = "";
     BOOL down;
 
+    if (message == WM_INPUT) raw.messages++;
     if (message == WM_INPUT && GetRawInputData((HRAWINPUT)lparam, RID_INPUT, buffer, &size, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
         input->header.dwType == RIM_TYPEHID)
     {
@@ -1063,7 +1064,8 @@ static void test_raw_input(void)
     pump(300);
     submit(bus, 1, &(struct xusb_report){ .lx = 16000, .ly = 32767 });
     pump(300);
-    check(raw.reports, "no Raw Input");
+    check(raw.reports, "no Raw Input, but %d messages from other devices, window %s", raw.messages,
+          GetForegroundWindow() == window ? "in front" : "not in front");
     if (!raw.reports) goto done;
     x = raw.last[1] | raw.last[2] << 8;
     y = raw.last[3] | raw.last[4] << 8;
