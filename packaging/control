@@ -1,0 +1,17 @@
+Package: vigemtux
+Version: @VERSION@-1
+Architecture: all
+Maintainer: Patola <Patola@users.noreply.github.com>
+Installed-Size: @SIZE@
+Depends: python3 (>= 3.9)
+Suggests: wine
+Section: utils
+Priority: optional
+Homepage: https://github.com/Patola/vigemtux
+Description: ViGEmBus for games in Wine and Proton
+ Many Windows mods and tools make a virtual Xbox 360 or DualShock 4 controller
+ with the ViGEmBus driver. That driver can't run in Wine. vigemtux is one that
+ can, and looks the same to those programs. It is installed for one game at a
+ time, from Steam, Heroic, Lutris and others:
+ .
+   vigemtux install NAME-OF-THE-GAME

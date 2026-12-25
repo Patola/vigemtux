@@ -7,6 +7,7 @@
 #
 # UMU=1                               lay the prefix out like umu does
 # VIGEMCLIENT=/path/ViGEmClient.dll   also test with the real client library
+# VIGEMTUX=/usr/bin/vigemtux          use the installer of a package, not dist/
 # TEST_DIR=/path                      where to put the scratch prefixes
 set -u
 here=$(dirname "$(dirname "$(realpath "$0")")")
@@ -57,7 +58,7 @@ echo "{\"abc\": {\"winePrefix\": \"$directory\", \"wineVersion\": {\"bin\": \"$p
     > "$work/home/.config/heroic/GamesConfig/abc.json"
 echo '{"library": [{"app_name": "abc", "title": "The Test Game"}]}' \
     > "$work/home/.config/heroic/store_cache/legendary_library.json"
-installer() { run "$1" env HOME="$work/home" "$here/dist/vigemtux" "$2" test game; }
+installer() { run "$1" env HOME="$work/home" "${VIGEMTUX:-$here/dist/vigemtux}" "$2" test game; }
 cp -a "$work/a" "$work/b"
 
 installer "install" install

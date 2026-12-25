@@ -53,21 +53,30 @@ proton-cachyos 11.0. Version 0.1 doesn't work with Wine after 11.0.
 
 ## Install
 
-You need Python 3, which nearly every distribution has already.
+Take the file for your distribution from the
+[latest release](https://github.com/Patola/vigemtux/releases/latest) and install
+it:
 
-1. Download `vigemtux-….tar.gz` from the
-   [latest release](https://github.com/Patola/vigemtux/releases/latest) and
-   unpack it anywhere:
+| | |
+| --- | --- |
+| Arch, CachyOS, Manjaro | `sudo pacman -U vigemtux-*.pkg.tar.zst` |
+| Debian, Ubuntu, Mint | `sudo apt install ./vigemtux_*.deb` |
+| Fedora | `sudo dnf install ./vigemtux-*.rpm` |
+| openSUSE | `sudo zypper install --allow-unsigned-rpm ./vigemtux-*.rpm` |
+| SteamOS, Bazzite and all others | unpack `vigemtux-….tar.gz` anywhere: `tar -xf vigemtux-*.tar.gz` |
+
+The packages are not signed, so your package manager may warn you about that. The
+archive needs Python 3, which nearly every distribution has already. With it, go
+to the unpacked folder and write `./vigemtux` wherever it says `vigemtux` below.
+
+That only puts the `vigemtux` command on your computer. **Now install the driver
+for each game that needs it,** without `sudo`:
+
+1. Start the game once, so that it has a prefix, and close it.
+2. Give a part of the game's name:
 
    ```sh
-   tar -xf vigemtux-*.tar.gz
-   ```
-
-2. Start the game once, so that it has a prefix, and close it.
-3. In the unpacked folder, install it for the game. A part of the name is enough:
-
-   ```sh
-   ./vigemtux install playable archive
+   vigemtux install playable archive
    ```
 
 When it is done, it plugs in a pad and checks that XInput sees it move. If that
@@ -79,7 +88,7 @@ is running, and if the prefix has a real ViGEmBus already.
 Those in Steam, also ones you added there by hand, and in Heroic (Epic, GOG and
 Amazon), Legendary, Rare, Lutris, Bottles, Faugus and umu. It only reads what
 these programs have noted down about prefixes, and changes nothing there.
-`./vigemtux list` shows all of them, with their IDs, and `./vigemtux list mouse`
+`vigemtux list` shows all of them, with their IDs, and `vigemtux list mouse`
 those with "mouse" in the name. An ID works in place of the name; in Steam, it is
 the app ID, the number in the address of the store page.
 
@@ -87,14 +96,14 @@ the app ID, the number in the address of the store page.
 `drive_c` in it:
 
 ```sh
-./vigemtux install ~/Games/some-game
+vigemtux install ~/Games/some-game
 ```
 
 vigemtux uses the Proton or Wine that last ran the game, or that its launcher
 would use. If it can't tell, it asks you to add that yourself:
 
 ```sh
-./vigemtux install ~/Games/some-game --wine /usr/bin/wine
+vigemtux install ~/Games/some-game --wine /usr/bin/wine
 ```
 
 If several games share a prefix, they all get the driver. The installer tells you
@@ -110,22 +119,26 @@ with it, and the mod finds it by itself.
   that use BepInEx, for example, need this in the game's launch options:
   `WINEDLLOVERRIDES="winhttp=n,b" %command%`. Outside of Steam, set
   `WINEDLLOVERRIDES` to `winhttp=n,b` in the launcher's environment variables.
-- `./vigemtux status playable archive` tells whether it is installed. Without a
+- `vigemtux status playable archive` tells whether it is installed. Without a
   name it lists all games that have it.
-- To update, download the new version and install again, over the old one.
+- To update, install the new package or unpack the new archive. Then run
+  `vigemtux install` again for each game, over the old one: games keep the
+  version they have until you do. `vigemtux status` shows which ones are behind.
 - When Proton updates itself, or you choose another one for the game, vigemtux
   stays installed. If the prefix is deleted, it is gone with it.
 
 ## Uninstall
 
 ```sh
-./vigemtux uninstall playable archive
+vigemtux uninstall playable archive
 ```
 
 This removes the driver, its settings, and the records Wine keeps of every pad
 that was ever plugged in. Two things stay that any real controller leaves behind
 too: Wine's own driver for XInput pads is registered, and DirectInput has a note
 that it once saw an Xbox 360 pad.
+
+Removing the package doesn't touch any game, so do this first.
 
 ## Which player am I?
 
@@ -162,7 +175,7 @@ to Wine.
 
 If that doesn't help, [open an issue](https://github.com/Patola/vigemtux/issues).
 Please say which game and mod it is, which version of Proton you use, and add
-what `./vigemtux status` says about the game and the `vigemtux:` lines from that
+what `vigemtux status` says about the game and the `vigemtux:` lines from that
 log.
 
 ## How it works
@@ -215,6 +228,17 @@ You need the mingw-w64 compiler for 64 and 32 bits. On Arch that is
 The result is in `dist/`. That is the same folder as in a release, so install
 from there, or copy it anywhere.
 
+To make packages as well, pack an archive and choose from `arch`, `rpm` and
+`deb`. They need `makepkg`, `rpmbuild` and `dpkg-deb`, and end up in `build/`:
+
+```sh
+./package.sh
+packaging/build.sh build/vigemtux-0.3.tar.gz arch deb
+```
+
+The `PKGBUILD` in a release also works on its own: put it into an empty folder and
+run `makepkg -si` there. It downloads the archive of that release.
+
 To test it, you need `xvfb-run`, and 64-bit and 32-bit libraries for X11 (on
 Arch, `lib32-libx11` and `lib32-libxext`):
 
@@ -230,11 +254,13 @@ left alone. It takes two to four minutes. Set `VIGEMCLIENT` to the path of a
 `tests/test-launchers.py` tests how the installer finds games. It needs only
 Python and takes a second.
 
-GitHub builds every change on `master` and runs these tests on Proton Renegade.
+GitHub builds every change on `master`, runs these tests on Proton Renegade, and
+installs the packages on Arch, Debian, Ubuntu, Fedora, AlmaLinux and openSUSE.
+`tests/test-package.py` is what it checks them with.
 
 To make a release, set `VERSION` in `setup/vigemtux`, describe what is new in
 `.github/release-notes.md`, commit, and push a tag of the same version, such as
-`v0.2`. If the tests pass, GitHub publishes the files that it tested.
+`v0.3`. If the tests pass, GitHub publishes the files that it tested.
 
 ## Licence
 

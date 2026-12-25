@@ -29,7 +29,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import launchers  # noqa: E402, the file next to this one
 
-VERSION = "0.2"
+VERSION = "0.3"
 HERE = Path(__file__).resolve().parent
 DRIVER = Path("drive_c/windows/system32/drivers/ViGEmBus.sys")
 MARKER = b"vigemtux"

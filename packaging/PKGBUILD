@@ -1,0 +1,27 @@
+# Maintainer: Patola <https://github.com/Patola>
+#
+# build.sh fills in the version and the checksum. The result is attached to each
+# release, and works on its own.
+pkgname=vigemtux
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="ViGEmBus for games in Wine and Proton: virtual controllers for Windows mods"
+arch=(any)
+url="https://github.com/Patola/vigemtux"
+license=(BSD-3-Clause)
+depends=(python sqlite)
+optdepends=('wine: for games that run without Proton')
+options=(!strip !debug)
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=(@SHA256@)
+
+package() {
+    cd "$pkgname-$pkgver"
+    sed -i '1s|.*|#!/usr/bin/python3|' vigemtux
+    install -Dm755 -t "$pkgdir/usr/lib/vigemtux" vigemtux
+    install -Dm644 -t "$pkgdir/usr/lib/vigemtux" launchers.py ViGEmBus.sys ViGEmBus.inf vigemtux-setup.exe
+    install -d "$pkgdir/usr/bin"
+    ln -s ../lib/vigemtux/vigemtux "$pkgdir/usr/bin/vigemtux"
+    install -Dm644 -t "$pkgdir/usr/share/doc/vigemtux" README.md
+    install -Dm644 -t "$pkgdir/usr/share/licenses/vigemtux" LICENSE
+}

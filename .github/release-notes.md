@@ -1,35 +1,35 @@
 vigemtux is a stand-in for the ViGEmBus driver that works in Wine and Proton. With it, Windows mods that make a virtual Xbox 360 or DualShock 4 controller also work on Linux. It needs no root, and it changes nothing outside the prefix of the game you install it for.
 
-New in this version: **it finds games from other launchers too**, not only from Steam.
+New in this version: **packages for Arch, Debian, Ubuntu, Fedora and openSUSE.** The driver is the same as in 0.2, so there is no need to install it again for games that have that one.
 
-- `./vigemtux install` takes the name of a game, or a part of it. It looks in Steam, Heroic (Epic, GOG and Amazon), Legendary, Rare, Lutris, Bottles, Faugus and umu. For any other game, give the path of its prefix.
-- It finds out by itself which Proton or Wine belongs to the game.
-- `./vigemtux list` shows all games it can find.
-- Prefixes made by umu, which newer launchers use, work now without `--wine`.
-- If Heroic or Lutris keep one prefix for Proton and one for Wine in the same folder, it takes the right one.
-- It notices when a game from a Flatpak launcher is still running.
-
-Fixed: 0.1 didn't work with Wine after 11.0, for example 11.23. Its installer noticed that, and took everything out again. Proton wasn't affected. If you have 0.1 and it works, you don't need to install again.
+If you come from 0.1: since 0.2, vigemtux also finds games from Heroic (Epic, GOG and Amazon), Legendary, Rare, Lutris, Bottles, Faugus and umu, takes the name of a game in place of its number, and works with Wine after 11.0.
 
 ## Install
 
-You need Python 3, and a game that you play with Proton or Wine.
+Download the file for your distribution below, and install it:
 
-1. Download `vigemtux-@VERSION@.tar.gz` below and unpack it anywhere:
+| | |
+| --- | --- |
+| Arch, CachyOS, Manjaro | `sudo pacman -U vigemtux-@VERSION@-1-any.pkg.tar.zst` |
+| Debian, Ubuntu, Mint | `sudo apt install ./vigemtux_@VERSION@-1_all.deb` |
+| Fedora | `sudo dnf install ./vigemtux-@VERSION@-1.noarch.rpm` |
+| openSUSE | `sudo zypper install --allow-unsigned-rpm ./vigemtux-@VERSION@-1.noarch.rpm` |
+| SteamOS, Bazzite and all others | `tar -xf vigemtux-@VERSION@.tar.gz`, then write `./vigemtux` in the unpacked folder wherever it says `vigemtux` below |
+
+The packages are not signed, so your package manager may warn you about that. `sha256sums.txt` has the checksums. The `PKGBUILD` is for those who prefer to run `makepkg -si` themselves.
+
+Then install the driver for each game that needs it, without `sudo`:
+
+1. Start the game once, then close it.
+2. Give a part of its name:
 
    ```sh
-   tar -xf vigemtux-@VERSION@.tar.gz
-   cd vigemtux-@VERSION@
-   ```
-
-2. Start the game once, then close it.
-3. Install vigemtux for that game. A part of its name is enough:
-
-   ```sh
-   ./vigemtux install playable archive
+   vigemtux install playable archive
    ```
 
    It checks itself at the end and says "Done" if a pad works. If not, it takes everything out again.
+
+If it doesn't find the game, give the path of its prefix instead. `vigemtux list` shows all games it can find.
 
 ## Use
 
@@ -37,9 +37,9 @@ There is nothing to start. Play the game as always, and the mod finds the driver
 
 | | |
 | --- | --- |
-| Is it installed? | `./vigemtux status playable archive` |
-| Update | download the new version, and `install` again |
-| Remove | `./vigemtux uninstall playable archive` |
+| Is it installed? | `vigemtux status playable archive` |
+| Update | install the new package, then `vigemtux install` again for each game |
+| Remove | `vigemtux uninstall playable archive`; do this before you remove the package |
 
 If the game listens to the wrong controller, turn off Steam Input for it: in the game's properties in Steam, under *Controller*, choose *Disable Steam Input*. The [README](https://github.com/Patola/vigemtux/blob/v@VERSION@/README.md) has more help.
 
@@ -53,4 +53,4 @@ If the game listens to the wrong controller, turn off Steam Input for it: in the
 
 ## Something doesn't work?
 
-[Open an issue](https://github.com/Patola/vigemtux/issues) and say which game and mod it is, and which version of Proton you use. Please add what `./vigemtux status` says about the game. If you can, also put `PROTON_LOG=1` in front of the game's launch options (if there are none, use `PROTON_LOG=1 %command%`), start it once, and add the lines with `vigemtux:` from `~/steam-<app ID>.log`.
+[Open an issue](https://github.com/Patola/vigemtux/issues) and say which game and mod it is, and which version of Proton you use. Please add what `vigemtux status` says about the game. If you can, also put `PROTON_LOG=1` in front of the game's launch options (if there are none, use `PROTON_LOG=1 %command%`), start it once, and add the lines with `vigemtux:` from `~/steam-<app ID>.log`.
