@@ -26,6 +26,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 gcc-mingw-w64-i686-win32
+      - run: tests/test-launchers.py
       - run: ./package.sh
       - run: sha256sum build/vigemtux-*.tar.gz dist/*
       - uses: actions/upload-artifact@v7

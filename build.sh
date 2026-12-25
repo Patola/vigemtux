@@ -24,7 +24,7 @@ cp driver/ViGEmBus.inf dist/
 
 "$CC64" $CFLAGS -static -s -o dist/vigemtux-setup.exe setup/setup.c -lsetupapi -lnewdev -ladvapi32
 
-cp setup/vigemtux dist/
+cp setup/vigemtux setup/launchers.py dist/
 cp LICENSE README.md dist/
 
 for test in tests/*.c; do

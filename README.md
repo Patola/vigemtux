@@ -15,7 +15,8 @@ prefix is the folder where Wine keeps the Windows side of a game.)
 ## Is it for me?
 
 Yes, if a mod for a Windows game tells you to install ViGEmBus, and you play the
-game with Proton. **The program that makes the pad and the game have to run in
+game with Proton or Wine. It doesn't matter whether the game is from Steam, Epic,
+GOG or anywhere else. **The program that makes the pad and the game have to run in
 the same prefix.** Mods inside the game always do.
 
 No, if you want a virtual pad for all of Linux. The pad exists only inside that
@@ -39,13 +40,16 @@ game in another prefix, does not work and is not planned.
 | Audio of the DualShock 4 | is missing, as in ViGEmBus |
 
 "Works" means that the automated tests check it. They cover the driver and the
-original `ViGEmClient.dll`, not real games. The one real game played with it so
-far is Playable Archive with its VR mod, on Proton 11.0, with a Steam Frame
-(SteamVR) and a Meta Quest 3 (WiVRn).
+original `ViGEmClient.dll`, not real games. These have been played with it so far,
+both from Steam, with a VR mod, on Proton 11.0:
 
-This version passed all of the tests with Proton 11.0 and Proton Renegade 11.0.
-Earlier ones also passed with Proton 10.0, 9.0 and Hotfix, GE-Proton 11-14,
-10-34, 9-26 and 8-32, proton-cachyos 11.0, and Wine 11.23 without Proton.
+- MOUSE: P.I. For Hire, with a Steam Frame (SteamVR)
+- Playable Archive, with a Steam Frame (SteamVR) and a Meta Quest 3 (WiVRn)
+
+This version passed all of the tests with Proton 11.0, Proton Renegade 11.0, and
+Wine 11.23 without Proton. Builds before the first release also passed with
+Proton 10.0, 9.0 and Hotfix, GE-Proton 11-14, 10-34, 9-26 and 8-32, and
+proton-cachyos 11.0. Version 0.1 doesn't work with Wine after 11.0.
 
 ## Install
 
@@ -59,27 +63,42 @@ You need Python 3, which nearly every distribution has already.
    tar -xf vigemtux-*.tar.gz
    ```
 
-2. Start the game once with Proton, so that it has a prefix, and close it.
-3. Look up its Steam app ID. It is the number in the address of its store page.
-4. In the unpacked folder, install it for the game, here for app 5356470:
+2. Start the game once, so that it has a prefix, and close it.
+3. In the unpacked folder, install it for the game. A part of the name is enough:
 
    ```sh
-   ./vigemtux install 5356470
+   ./vigemtux install playable archive
    ```
 
-The installer uses the Proton that last ran the game. When it is done, it plugs
-in a pad and checks that XInput sees it move. If that fails, it takes everything
-out again.
+When it is done, it plugs in a pad and checks that XInput sees it move. If that
+fails, it takes everything out again. It refuses to do anything while the game
+is running, and if the prefix has a real ViGEmBus already.
 
-It refuses to do anything while the game is running, and if the prefix has a
-real ViGEmBus already.
+### Which games does it find?
 
-For a game that isn't from Steam, give the path of its prefix instead of the
-number. If it isn't Proton's prefix, also say which wine to use:
+Those in Steam, also ones you added there by hand, and in Heroic (Epic, GOG and
+Amazon), Legendary, Rare, Lutris, Bottles, Faugus and umu. It only reads what
+these programs have noted down about prefixes, and changes nothing there.
+`./vigemtux list` shows all of them, with their IDs, and `./vigemtux list mouse`
+those with "mouse" in the name. An ID works in place of the name; in Steam, it is
+the app ID, the number in the address of the store page.
+
+**For any other game, give the path of its prefix.** That is the folder with
+`drive_c` in it:
+
+```sh
+./vigemtux install ~/Games/some-game
+```
+
+vigemtux uses the Proton or Wine that last ran the game, or that its launcher
+would use. If it can't tell, it asks you to add that yourself:
 
 ```sh
 ./vigemtux install ~/Games/some-game --wine /usr/bin/wine
 ```
+
+If several games share a prefix, they all get the driver. The installer tells you
+which ones those are.
 
 ## Use
 
@@ -89,9 +108,10 @@ with it, and the mod finds it by itself.
 - **Don't run the mod's own ViGEmBus installer.** You don't need it.
 - The mod may need something else, which has nothing to do with vigemtux. Mods
   that use BepInEx, for example, need this in the game's launch options:
-  `WINEDLLOVERRIDES="winhttp=n,b" %command%`
-- `./vigemtux status 5356470` tells whether it is installed. Without a number it
-  lists all Steam games that have it.
+  `WINEDLLOVERRIDES="winhttp=n,b" %command%`. Outside of Steam, set
+  `WINEDLLOVERRIDES` to `winhttp=n,b` in the launcher's environment variables.
+- `./vigemtux status playable archive` tells whether it is installed. Without a
+  name it lists all games that have it.
 - To update, download the new version and install again, over the old one.
 - When Proton updates itself, or you choose another one for the game, vigemtux
   stays installed. If the prefix is deleted, it is gone with it.
@@ -99,7 +119,7 @@ with it, and the mod finds it by itself.
 ## Uninstall
 
 ```sh
-./vigemtux uninstall 5356470
+./vigemtux uninstall playable archive
 ```
 
 This removes the driver, its settings, and the records Wine keeps of every pad
@@ -135,6 +155,10 @@ to Wine.
 - **To see what the driver does,** add `PROTON_LOG=1` to the launch options and
   look for `vigemtux:` in `~/steam-<app ID>.log`. It notes when it starts, and
   when a pad is plugged in, ready (with its player number), and unplugged.
+  Outside of Steam, set `PROTON_LOG` to `1` in the launcher's environment
+  variables; the number in the file's name may be a different one then. For Wine
+  without Proton, set `WINEDEBUG` to `warn+debugstr` and look in the launcher's
+  own log.
 
 If that doesn't help, [open an issue](https://github.com/Patola/vigemtux/issues).
 Please say which game and mod it is, which version of Proton you use, and add
@@ -160,6 +184,7 @@ program without special rights. It only calls functions that Windows has too.
 | [driver/wine.c](driver/wine.c) | finds out what this version of Wine expects |
 | [setup/setup.c](setup/setup.c) | the part of the installer that runs in Wine |
 | [setup/vigemtux](setup/vigemtux) | the part that runs on Linux |
+| [setup/launchers.py](setup/launchers.py) | finds the games of Steam and other launchers |
 
 Wine changed how its own drivers describe a gamepad in version 10.13, and some
 builds of Proton 10 have that change as well. vigemtux finds out when it starts,
@@ -202,11 +227,14 @@ the prefix with one that never had the driver. Your games and your screen are
 left alone. It takes two to four minutes. Set `VIGEMCLIENT` to the path of a
 `ViGEmClient.dll` from a mod to include the original library.
 
+`tests/test-launchers.py` tests how the installer finds games. It needs only
+Python and takes a second.
+
 GitHub builds every change on `master` and runs these tests on Proton Renegade.
 
 To make a release, set `VERSION` in `setup/vigemtux`, describe what is new in
 `.github/release-notes.md`, commit, and push a tag of the same version, such as
-`v0.1`. If the tests pass, GitHub publishes the files that it tested.
+`v0.2`. If the tests pass, GitHub publishes the files that it tested.
 
 ## Licence
 
