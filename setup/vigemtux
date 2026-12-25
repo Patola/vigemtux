@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Puts vigemtux, a stand-in for the ViGEmBus driver, into a game's Wine prefix.
+
+  vigemtux install   GAME      install it, or update it, and check that it works
+  vigemtux uninstall GAME      take it out again
+  vigemtux status    [GAME]    is it there? Without GAME: look at all Steam games
+
+GAME is a Steam app ID, or the path of a prefix. Close the game first.
+
+  --wine FILE    the wine program to use, for prefixes that aren't Proton's
+
+SPDX-License-Identifier: BSD-3-Clause
+"""
+import argparse
+import fcntl
+import os
+import re
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+DRIVER = Path("drive_c/windows/system32/drivers/ViGEmBus.sys")
+MARKER = b"vigemtux"
+
+
+class Problem(Exception):
+    """Something the user has to know about. Nothing was changed."""
+
+
+# ---- finding things ----
+
+def steam_libraries():
+    home = Path.home()
+    roots = [home / ".local/share/Steam", home / ".steam/steam", home / ".steam/root",
+             home / ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+             home / "snap/steam/common/.local/share/Steam"]
+    libraries = []
+    for root in roots:
+        found = [root]
+        for name in ("steamapps/libraryfolders.vdf", "config/libraryfolders.vdf"):
+            try:
+                text = (root / name).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            found += [Path(path.replace("\\\\", "\\")) for path in re.findall(r'"path"\s+"([^"]+)"', text)]
+        for library in found:
+            if (library / "steamapps").is_dir() and library.resolve() not in libraries:
+                libraries.append(library.resolve())
+    return libraries
+
+
+def game_name(library, appid):
+    try:
+        text = (library / f"steamapps/appmanifest_{appid}.acf").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    match = re.search(r'"name"\s+"([^"]*)"', text)
+    return match[1] if match else None
+
+
+class Prefix:
+    def __init__(self, path, name, appid=None):
+        self.path = path            # the directory with drive_c in it
+        self.name = name
+        self.appid = appid
+        self.compat = path.parent   # for Proton, the directory with config_info
+
+    @classmethod
+    def find(cls, game):
+        if game.isdigit():
+            return cls.find_app(game)
+        path = Path(game).expanduser().resolve()
+        if not path.is_dir():
+            raise Problem(f"{path} is not a directory. GAME is a Steam app ID or the path of a prefix.")
+        if (path / "pfx").is_dir():
+            path = path / "pfx"
+        if not (path / "system.reg").is_file():
+            raise Problem(f"{path} is not a Wine prefix: it has no system.reg.")
+        return cls(path.resolve(), str(path))
+
+    @classmethod
+    def find_app(cls, appid):
+        installed, others = [], []
+        for library in steam_libraries():
+            path = library / "steamapps/compatdata" / appid / "pfx"
+            name = game_name(library, appid)
+            if (path / "system.reg").is_file():
+                (installed if name else others).append(cls(path, name or f"app {appid}", appid))
+            elif name:
+                raise Problem(f"{name} has no prefix yet. Start it once with Proton, close it, and try again.")
+        found = installed or others
+        if not found:
+            raise Problem(f"No Steam library here has a Proton prefix for app {appid}.")
+        if len(found) > 1:
+            paths = "\n  ".join(str(prefix.path) for prefix in found)
+            raise Problem(f"There are several prefixes for app {appid}. Give the path of the right one:\n  {paths}")
+        return found[0]
+
+    def wine(self):
+        """The wine program of the Proton that last ran this prefix."""
+        try:
+            lines = (self.compat / "config_info").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            raise Problem(f"{self.path} is not a Proton prefix. Say which wine it belongs to, with --wine.") from None
+        for line in lines:
+            if match := re.match(r"(/.*/(?:files|dist))/", line):
+                wine = Path(match[1]) / "bin/wine"
+                if wine.is_file():
+                    return wine
+                raise Problem(f"The Proton that last ran this game is gone: {match[1]}\n"
+                              "Start the game once with the Proton you use now, close it, and try again.")
+        raise Problem(f"Can't tell which Proton belongs to {self.path}. Use --wine.")
+
+    # ---- looking at the state, without starting Wine ----
+
+    def driver(self):
+        """'none', 'ours' or 'foreign'."""
+        try:
+            data = (self.path / DRIVER).read_bytes()
+        except FileNotFoundError:
+            return "none"
+        return "ours" if MARKER in data else "foreign"
+
+    def is_current(self):
+        try:
+            return (self.path / DRIVER).read_bytes() == (HERE / "ViGEmBus.sys").read_bytes()
+        except OSError:
+            return False
+
+    def leftovers(self):
+        """Registry keys that mention the driver or its pads."""
+        keys = []
+        with open(self.path / "system.reg", encoding="utf-8", errors="replace") as file:
+            for line in file:
+                if line.startswith("[") and re.search(r"vigembus|vigem&|96e42b22-f5e9", line, re.IGNORECASE):
+                    keys.append(line.split("]")[0].strip("[").replace("\\\\", "\\"))
+        return keys
+
+    def is_64_bit(self):
+        with open(self.path / "system.reg", encoding="utf-8", errors="replace") as file:
+            return "#arch=win64" in file.read(1000)
+
+    def server_pid(self):
+        """The process ID of this prefix's wineserver, 0 if there is none."""
+        info = self.path.stat()
+        lock = Path(f"/tmp/.wine-{os.getuid()}/server-{info.st_dev:x}-{info.st_ino:x}/lock")
+        try:
+            with open(lock, "rb") as file:
+                query = struct.pack("hhqqi4x", fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
+                kind, _, _, _, pid = struct.unpack("hhqqi4x", fcntl.fcntl(file, fcntl.F_GETLK, query))
+        except OSError:
+            return 0
+        # Seen from outside a container, the process ID may come out as 0 or -1.
+        return 0 if kind == fcntl.F_UNLCK else pid if pid > 0 else -1
+
+    def users(self):
+        """What is running in this prefix, or about to."""
+        if server := self.server_pid():
+            return ["wineserver" + (f" (process {server})" if server > 0 else "")]
+        found = []
+        for process in Path("/proc").iterdir():
+            if not process.name.isdigit() or int(process.name) == os.getpid():
+                continue
+            try:
+                command = (process / "cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if self.appid and b"SteamLaunch" in command and f"AppId={self.appid}".encode() in command:
+                found.append(f"the game, started by Steam (process {process.name})")
+        return found
+
+
+# ---- doing things ----
+
+class Wine:
+    def __init__(self, prefix, wine):
+        self.wine = Path(wine)
+        self.server = self.wine.with_name("wineserver")
+        self.environment = dict(os.environ, WINEPREFIX=str(prefix.path), WINEDEBUG="-all",
+                                WINEDLLOVERRIDES="mscoree,mshtml,winemenubuilder.exe=")
+
+    def setup(self, action):
+        """Run vigemtux-setup.exe. Returns its exit code and what it printed."""
+        try:
+            result = subprocess.run([self.wine, HERE / "vigemtux-setup.exe", action], env=self.environment,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    timeout=300, check=False)
+        except subprocess.TimeoutExpired:
+            return 1, f"error: vigemtux-setup.exe {action} took longer than five minutes"
+        except OSError as error:
+            return 1, f"error: can't start {self.wine}: {error.strerror}"
+        output = result.stdout.decode(errors="replace").replace("\r", "").strip()
+        return result.returncode, output or (f"error: {self.wine} ended with code {result.returncode}"
+                                             if result.returncode else "")
+
+    def wait(self):
+        """Until Wine is done with the prefix and has written the registry."""
+        try:
+            subprocess.run([self.server, "-w"], env=self.environment, stdin=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return True
+
+
+def check_before_change(prefix):
+    if users := prefix.users():
+        raise Problem(f"The game is running, or something else in its prefix: {', '.join(users)}.\n"
+                      "Close it, wait a few seconds, and try again.")
+    if prefix.driver() == "foreign":
+        raise Problem(f"This prefix has another ViGEmBus driver already:\n  {prefix.path / DRIVER}\n"
+                      "vigemtux won't touch it. Uninstall that one first if you want this one.")
+    if not prefix.is_64_bit():
+        raise Problem("This is a 32-bit prefix. The driver only works in 64-bit ones.")
+    for name in ("ViGEmBus.sys", "ViGEmBus.inf", "vigemtux-setup.exe"):
+        if not (HERE / name).is_file():
+            raise Problem(f"{HERE / name} is missing. From the source code, run build.sh and then dist/vigemtux.")
+
+
+def remove(prefix, wine):
+    code, output = wine.setup("uninstall")
+    print(output)
+    if not wine.wait():
+        print("Wine is still busy in the prefix.")
+    left = prefix.leftovers()
+    if prefix.driver() != "none":
+        left.append(str(prefix.path / DRIVER))
+    if left:
+        print("This is still there:\n  " + "\n  ".join(left))
+    return not code and not left
+
+
+def install(prefix, wine):
+    print(f"Installing into {prefix.path}")
+    code, output = wine.setup("install")
+    print(output)
+    if not code:
+        code, output = wine.setup("test")
+        print(output)
+    if code == 2:   # found another ViGEmBus, changed nothing
+        return 1
+    if code:
+        print("Taking it out again:")
+        clean = remove(prefix, wine)
+        print("The prefix is as it was." if clean else "That didn't work completely.")
+        return 1
+    wine.wait()
+    print(f"Done. vigemtux is installed for {prefix.name}.")
+    return 0
+
+
+def uninstall(prefix, wine):
+    if prefix.driver() == "none" and not prefix.leftovers():
+        print(f"vigemtux is not installed for {prefix.name}.")
+        return 0
+    print(f"Uninstalling from {prefix.path}")
+    if not remove(prefix, wine):
+        return 1
+    print(f"Done. vigemtux is gone from {prefix.name}.")
+    return 0
+
+
+def describe(prefix):
+    kind = prefix.driver()
+    if kind == "foreign":
+        return "another ViGEmBus driver, not vigemtux"
+    if kind == "none":
+        return "not installed, but there are leftovers: run uninstall" if prefix.leftovers() else "not installed"
+    if not (HERE / "ViGEmBus.sys").is_file():
+        return "vigemtux is installed"
+    return "vigemtux is installed" + ("" if prefix.is_current() else ", in another version than this one")
+
+
+def status(game):
+    if game:
+        prefix = Prefix.find(game)
+        print(f"{prefix.name}: {describe(prefix)}")
+        print(f"  prefix: {prefix.path}")
+        try:
+            print(f"  wine:   {prefix.wine()}")
+        except Problem as problem:
+            print(f"  wine:   {problem}")
+        if users := prefix.users():
+            print(f"  in use: {', '.join(users)}")
+        return 0
+
+    count = 0
+    print("Looking through all Steam libraries. That takes a while if there are many games on a hard disk.")
+    for library in steam_libraries():
+        for path in sorted((library / "steamapps/compatdata").glob("*/pfx")):
+            if not (path / DRIVER).exists():
+                continue
+            appid = path.parent.name
+            prefix = Prefix(path, game_name(library, appid) or "unknown game", appid)
+            print(f"{appid}  {prefix.name}: {describe(prefix)}")
+            count += 1
+    if not count:
+        print("No Steam game here has a ViGEmBus driver.")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\nSPDX")[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
+    parser.add_argument("action", choices=("install", "uninstall", "status"), help=argparse.SUPPRESS)
+    parser.add_argument("game", nargs="?", help=argparse.SUPPRESS)
+    parser.add_argument("--wine", help=argparse.SUPPRESS)
+    arguments = parser.parse_args()
+
+    if arguments.action == "status":
+        return status(arguments.game)
+    if not arguments.game:
+        raise Problem(f"Which game? For example: vigemtux {arguments.action} 5356470")
+    if os.getuid() == 0:
+        raise Problem("Don't run this as root: the prefix belongs to you.")
+    prefix = Prefix.find(arguments.game)
+    check_before_change(prefix)
+    wine = Wine(prefix, arguments.wine or prefix.wine())
+    return (install if arguments.action == "install" else uninstall)(prefix, wine)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Problem as problem:
+        print(problem, file=sys.stderr)
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)

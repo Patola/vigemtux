@@ -1,0 +1,27 @@
+#include <windows.h>
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 1,22,0,0
+PRODUCTVERSION 1,22,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DRV
+FILESUBTYPE VFT2_DRV_SYSTEM
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "vigemtux"
+            VALUE "FileDescription", "Virtual Gamepad Emulation Bus (vigemtux)"
+            VALUE "FileVersion", "1.22.0.0"
+            VALUE "InternalName", "ViGEmBus"
+            VALUE "OriginalFilename", "ViGEmBus.sys"
+            VALUE "ProductName", "vigemtux"
+            VALUE "ProductVersion", "1.22.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,62 +1,35 @@
-#!/usr/bin/env bash
+#!/bin/sh
+# Builds everything with mingw-w64: the installable files into dist/, the test
+# programs into build/. Works from any directory.
+set -eu
+cd "$(dirname "$(realpath "$0")")"
 
-bash --version 2>&1 | head -n 1
+CC64=${CC64:-x86_64-w64-mingw32-gcc}
+CC32=${CC32:-i686-w64-mingw32-gcc}
+WINDRES=${WINDRES:-x86_64-w64-mingw32-windres}
+for tool in "$CC64" "$CC32" "$WINDRES"; do
+    command -v "$tool" >/dev/null || { echo "build.sh: $tool not found, install mingw-w64's gcc" >&2; exit 1; }
+done
+DDK=${DDK:-$(dirname "$(echo '#include <windows.h>' | "$CC64" -E - | sed -n 's/^# 1 "\(.*\/windows\.h\)".*/\1/p' | head -n1)")/ddk}
 
-set -eo pipefail
-SCRIPT_DIR=$(cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd)
+CFLAGS="-O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers"
+mkdir -p build dist
 
-###########################################################################
-# CONFIGURATION
-###########################################################################
+"$WINDRES" driver/version.rc build/version.o
+"$CC64" $CFLAGS -isystem "$DDK" -nostdlib -shared -s \
+    -Wl,--subsystem,native -Wl,--entry,DriverEntry \
+    -o dist/ViGEmBus.sys driver/*.c build/version.o -lntoskrnl -lgcc
+cp driver/ViGEmBus.inf dist/
 
-BUILD_PROJECT_FILE="$SCRIPT_DIR/build/_build.csproj"
-TEMP_DIRECTORY="$SCRIPT_DIR//.tmp"
+"$CC64" $CFLAGS -static -s -o dist/vigemtux-setup.exe setup/setup.c -lsetupapi -lnewdev -ladvapi32
 
-DOTNET_GLOBAL_FILE="$SCRIPT_DIR//global.json"
-DOTNET_INSTALL_URL="https://dot.net/v1/dotnet-install.sh"
-DOTNET_CHANNEL="Current"
+cp setup/vigemtux dist/
+cp LICENSE dist/
 
-export DOTNET_CLI_TELEMETRY_OPTOUT=1
-export DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
-export DOTNET_MULTILEVEL_LOOKUP=0
-
-###########################################################################
-# EXECUTION
-###########################################################################
-
-function FirstJsonValue {
-    perl -nle 'print $1 if m{"'"$1"'": "([^"]+)",?}' <<< "${@:2}"
-}
-
-# If dotnet CLI is installed globally and it matches requested version, use for execution
-if [ -x "$(command -v dotnet)" ] && dotnet --version &>/dev/null; then
-    export DOTNET_EXE="$(command -v dotnet)"
-else
-    # Download install script
-    DOTNET_INSTALL_FILE="$TEMP_DIRECTORY/dotnet-install.sh"
-    mkdir -p "$TEMP_DIRECTORY"
-    curl -Lsfo "$DOTNET_INSTALL_FILE" "$DOTNET_INSTALL_URL"
-    chmod +x "$DOTNET_INSTALL_FILE"
-
-    # If global.json exists, load expected version
-    if [[ -f "$DOTNET_GLOBAL_FILE" ]]; then
-        DOTNET_VERSION=$(FirstJsonValue "version" "$(cat "$DOTNET_GLOBAL_FILE")")
-        if [[ "$DOTNET_VERSION" == ""  ]]; then
-            unset DOTNET_VERSION
-        fi
-    fi
-
-    # Install by channel or version
-    DOTNET_DIRECTORY="$TEMP_DIRECTORY/dotnet-unix"
-    if [[ -z ${DOTNET_VERSION+x} ]]; then
-        "$DOTNET_INSTALL_FILE" --install-dir "$DOTNET_DIRECTORY" --channel "$DOTNET_CHANNEL" --no-path
-    else
-        "$DOTNET_INSTALL_FILE" --install-dir "$DOTNET_DIRECTORY" --version "$DOTNET_VERSION" --no-path
-    fi
-    export DOTNET_EXE="$DOTNET_DIRECTORY/dotnet"
-fi
-
-echo "Microsoft (R) .NET Core SDK version $("$DOTNET_EXE" --version)"
-
-"$DOTNET_EXE" build "$BUILD_PROJECT_FILE" /nodeReuse:false /p:UseSharedCompilation=false -nologo -clp:NoSummary --verbosity quiet
-"$DOTNET_EXE" run --project "$BUILD_PROJECT_FILE" --no-build -- "$@"
+for test in tests/*.c; do
+    [ -e "$test" ] || continue
+    name=build/$(basename "$test" .c)
+    "$CC64" $CFLAGS -static -o "$name-64.exe" "$test" -lsetupapi -lhid -lgdi32 -lxinput1_4
+    "$CC32" $CFLAGS -static -o "$name-32.exe" "$test" -lsetupapi -lhid -lgdi32 -lxinput1_4
+done
+echo "built: $(ls dist | tr '\n' ' ')"

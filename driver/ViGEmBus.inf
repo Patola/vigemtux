@@ -1,0 +1,48 @@
+; vigemtux: ViGEmBus's interface for Wine and Proton.
+;
+; Programs look for the hardware ID, the service and the file by these names, so
+; they have to be the ones of the original. The version is that of the last
+; ViGEmBus release whose interface this driver follows.
+
+[Version]
+Signature="$Windows NT$"
+Class=System
+ClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=12/25/2026,1.22.0.0
+
+[Manufacturer]
+%Provider%=Models,NTamd64
+
+[Models.NTamd64]
+%DeviceName%=Install,Nefarius\ViGEmBus\Gen1
+
+[Install.NTamd64]
+CopyFiles=Files
+
+[Install.NTamd64.Services]
+AddService=ViGEmBus,0x2,Service
+
+[Service]
+DisplayName=%DeviceName%
+ServiceBinary=%12%\ViGEmBus.sys
+; Kernel driver, started on demand: Wine loads it for the device.
+ServiceType=1
+StartType=3
+ErrorControl=1
+
+[Files]
+ViGEmBus.sys
+
+[DestinationDirs]
+DefaultDestDir=12
+
+[SourceDisksNames]
+1=%DeviceName%
+
+[SourceDisksFiles]
+ViGEmBus.sys=1
+
+[Strings]
+Provider="vigemtux"
+DeviceName="Virtual Gamepad Emulation Bus (vigemtux)"
