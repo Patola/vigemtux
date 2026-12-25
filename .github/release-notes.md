@@ -41,3 +41,7 @@ If the game listens to the wrong controller, turn off Steam Input for it: in the
 - The only real game played with it so far is Playable Archive with its VR mod, on Proton 11.0, with a Steam Frame and a Meta Quest 3. That was the last test build before this release; since then, only how a pad appears in Raw Input was fixed. The DualShock 4 pad has not been tried with a real game yet.
 - 32-bit prefixes don't work. 32-bit games in the 64-bit prefixes that Proton makes do.
 - vigemtux isn't connected with ViGEmBus or its authors. Please don't report problems with it there.
+
+## Something doesn't work?
+
+[Open an issue](https://github.com/Patola/vigemtux/issues) and say which game and mod it is, and which version of Proton you use. Please add what `./vigemtux status` says about the game. If you can, also start the game once with `PROTON_LOG=1 %command%` as its launch options, and add the lines with `vigemtux:` from `~/steam-<app ID>.log`.

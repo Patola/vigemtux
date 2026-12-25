@@ -136,6 +136,11 @@ to Wine.
   look for `vigemtux:` in `~/steam-<app ID>.log`. It notes when it starts, and
   when a pad is plugged in, ready (with its player number), and unplugged.
 
+If that doesn't help, [open an issue](https://github.com/Patola/vigemtux/issues).
+Please say which game and mod it is, which version of Proton you use, and add
+what `./vigemtux status` says about the game and the `vigemtux:` lines from that
+log.
+
 ## How it works
 
 ViGEmBus emulates a USB device, and Microsoft's own drivers make a controller
