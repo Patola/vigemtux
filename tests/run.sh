@@ -21,14 +21,17 @@ else wine=$proton/dist/bin/wine; fi
 [ -x "$wine" ] && [ -x "$here/dist/vigemtux" ] || { echo "no wine at $wine, or run build.sh first" >&2; exit 1; }
 command -v xvfb-run >/dev/null || { echo "needs xvfb-run" >&2; exit 1; }
 
-server() { WINEPREFIX=$1/pfx "$(dirname "$wine")/wineserver" "$2"; }
+export SERVER=$(dirname "$wine")/wineserver PREFIX=$work/a/pfx
+server() { WINEPREFIX=$1/pfx "$SERVER" "$2"; }
 trap 'server "$work/a" -k 2>/dev/null; server "$work/b" -k 2>/dev/null; rm -rf "$work"' EXIT
 
+# Waits for Wine to end while its screen is still there. Otherwise Wine's
+# explorer.exe sometimes hangs, and keeps the session and its dead screen alive.
 run() # NAME COMMAND...
 {
     local name=$1 output code
     shift
-    output=$(timeout 170 xvfb-run -a "$@" 2>&1)
+    output=$(timeout 170 xvfb-run -a sh -c '"$@"; code=$?; WINEPREFIX=$PREFIX "$SERVER" -w; exit $code' - "$@" 2>&1)
     code=$?
     if [ $code = 0 ]; then echo "ok    $name$(echo "$output" | sed -n 's/^\(.*-bit, .*failed\)\r*$/: \1/p')"
     else echo "FAIL  $name (code $code)"; echo "$output" | sed 's/^/      /'; failures=$((failures + 1)); fi
@@ -46,10 +49,11 @@ else
     in_prefix "new prefix" "$wine" wineboot -u
     installer() { run "$1" "$here/dist/vigemtux" "$2" "$work/a" --wine "$wine"; }
 fi
-server "$work/a" -w
 cp -a "$work/a" "$work/b"
 
 installer "install" install
+# On its own and right after the start, when real devices have low numbers too.
+in_prefix "Raw Input next to real devices" "$wine" "$here/build/driver-test-64.exe" raw-input
 for bits in 64 32; do
     # Games use 1_4 since Windows 8, 1_3 before that, and 9_1_0 for simple cases.
     for xinput in xinput1_4 xinput1_3 xinput9_1_0; do
@@ -60,15 +64,13 @@ done
 if [ -n "${VIGEMCLIENT:-}" ]; then
     in_prefix "real ViGEmClient.dll" "$wine" "$here/build/client-test-64.exe" "Z:${VIGEMCLIENT//\//\\}"
 fi
-server "$work/a" -w
 # If Wine remembered these after the end, it might delete the driver's record.
 run "nothing for Wine to clean up" sh -c '! grep -i "DeviceClasses.*\(vigem\|&IG_\|&XI_\)" "$1"' - "$work/a/pfx/system.reg"
 installer "install over an old one" install
 installer "uninstall" uninstall
 
 # Start Wine as often in the other prefix, so that only our own traces differ.
-WINEPREFIX=$work/b/pfx xvfb-run -a "$wine" cmd /c exit 2>/dev/null
-server "$work/b" -w
+PREFIX=$work/b/pfx WINEPREFIX=$work/b/pfx run "the same prefix without the driver" "$wine" cmd /c exit
 left=$(python3 "$here/tests/compare-prefixes.py" "$work/b/pfx" "$work/a/pfx" | grep -v '"ContainerId"')
 # DirectInput notes down every model of controller it sees, real ones too.
 ours=$(echo "$left" | grep -v 'PrivateProperties\\DirectInput' | grep -i "vigem\|045E\|054C\|28DE&PID_11FF")
