@@ -169,6 +169,32 @@ that it once saw an Xbox 360 pad.
 
 Removing the package doesn't touch any game, so do this first.
 
+## What it installs, and where
+
+vigemtux is a driver, not a DLL, and it puts nothing into the game's folder. All
+of it is in the prefix, in `drive_c/windows/`, where Windows keeps drivers too:
+
+| | |
+| --- | --- |
+| `system32/drivers/ViGEmBus.sys` | the driver itself |
+| `inf/ViGEmBus.inf` | tells Wine which device the driver is for |
+| `inf/ViGEmBus.pnf` | Wine's own note about that file |
+| `system32/driverstore/filerepository/ViGEmBus.inf_1/` | copies of the `.sys` and `.inf`, which Wine keeps of every driver |
+
+Wine adds a copy of its own `winexinput.inf` to `filerepository` when it sees the
+first Xbox pad, as it would for a real one.
+
+In the registry of the prefix, a device named "Virtual Gamepad Emulation Bus
+(vigemtux)" makes Wine load the driver. For a game in Steam, the prefix is
+`steamapps/compatdata/<app ID>/pfx`, in the library the game is in; for any game,
+`vigemtux status` shows the path. Checking the files of the game in Steam, or
+updating it, doesn't remove the driver.
+
+The names are those of the original, because programs look for them. **DLLs with
+ViGEm in their name come with the mod**, such as `ViGEmClient.dll` or
+`Nefarius.ViGEm.Client.dll`. They are what it uses to talk to the driver, so leave
+them where they are.
+
 ## Which player am I?
 
 Windows gives every Xbox pad a player number. In Wine, each program that uses
