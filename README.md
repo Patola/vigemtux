@@ -8,6 +8,11 @@ can't run in Wine. vigemtux is a driver that can, and that looks the same to
 those programs: they find it, plug in their pad and move its sticks, and the
 game sees a controller. The programs don't have to be changed.
 
+[![Watch the video: MOUSE: P.I. For Hire in VR with vigemtux](docs/mouse-in-vr.webp)](https://youtu.be/hBZJfhKww8A)
+
+*[Video](https://youtu.be/hBZJfhKww8A): MOUSE: P.I. For Hire with its VR mod, on Arch Linux
+with a Steam Frame. The mod needs ViGEmBus, and vigemtux takes its place.*
+
 It is a new program, not a port. The driver runs inside Wine only, needs no root
 and changes nothing outside the prefix of the one game you install it for. (A
 prefix is the folder where Wine keeps the Windows side of a game.)
@@ -43,7 +48,8 @@ game in another prefix, does not work and is not planned.
 original `ViGEmClient.dll`, not real games. These have been played with it so far,
 both from Steam, with a VR mod, on Proton 11.0:
 
-- MOUSE: P.I. For Hire, with a Steam Frame (SteamVR)
+- MOUSE: P.I. For Hire, with a Steam Frame (SteamVR), see the
+  [video](https://youtu.be/hBZJfhKww8A)
 - Playable Archive, with a Steam Frame (SteamVR) and a Meta Quest 3 (WiVRn)
 
 This version passed all of the tests with Proton 11.0, Proton Renegade 11.0, and
@@ -92,22 +98,45 @@ these programs have noted down about prefixes, and changes nothing there.
 those with "mouse" in the name. An ID works in place of the name; in Steam, it is
 the app ID, the number in the address of the store page.
 
-**For any other game, give the path of its prefix.** That is the folder with
-`drive_c` in it:
+If several games share a prefix, they all get the driver. The installer tells you
+which ones those are.
+
+### Any other game
+
+Some games are in none of these launchers, for example one from GOG that you
+installed with its own setup program, into a folder you chose. Then use
+`--manual` with a folder in place of the name:
 
 ```sh
-vigemtux install ~/Games/some-game
+vigemtux install --manual ~/Games/some-game
+```
+
+The folder can be the prefix itself, which is the one with `drive_c` in it, or
+one that has the prefix in it, up to four levels down. If there are several
+prefixes, vigemtux lists them, and you choose one. `status` and `uninstall` take
+`--manual` as well.
+
+**If you don't know where the prefix is:** it isn't always in the folder of the
+game. Start the game, and while it runs, type this into a terminal:
+
+```sh
+grep -zhs '^WINEPREFIX=' /proc/[0-9]*/environ | sort -zu | tr '\0' '\n'
+```
+
+This shows the prefix of every Windows program that is running at the moment.
+Close the game, and give vigemtux what comes after `WINEPREFIX=`:
+
+```sh
+vigemtux install --manual "/mnt/games/My GOG Game/prefix"
 ```
 
 vigemtux uses the Proton or Wine that last ran the game, or that its launcher
-would use. If it can't tell, it asks you to add that yourself:
+would use. If it can't tell, it asks you to add that yourself. Give the wine
+program, or the folder of a Wine or Proton build:
 
 ```sh
-vigemtux install ~/Games/some-game --wine /usr/bin/wine
+vigemtux install --manual ~/Games/some-game --wine /usr/bin/wine
 ```
-
-If several games share a prefix, they all get the driver. The installer tells you
-which ones those are.
 
 ## Use
 
@@ -233,7 +262,7 @@ To make packages as well, pack an archive and choose from `arch`, `rpm` and
 
 ```sh
 ./package.sh
-packaging/build.sh build/vigemtux-0.3.tar.gz arch deb
+packaging/build.sh build/vigemtux-0.4.tar.gz arch deb
 ```
 
 The `PKGBUILD` in a release also works on its own: put it into an empty folder and
@@ -260,7 +289,7 @@ installs the packages on Arch, Debian, Ubuntu, Fedora, AlmaLinux and openSUSE.
 
 To make a release, set `VERSION` in `setup/vigemtux`, describe what is new in
 `.github/release-notes.md`, commit, and push a tag of the same version, such as
-`v0.3`. If the tests pass, GitHub publishes the files that it tested.
+`v0.4`. If the tests pass, GitHub publishes the files that it tested.
 
 ## Licence
 

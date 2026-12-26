@@ -4,8 +4,10 @@ every launcher in it. Needs neither Wine nor a launcher.
 
 SPDX-License-Identifier: BSD-3-Clause
 """
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -215,9 +217,48 @@ class Launchers(unittest.TestCase):
         self.check("~/plain", self.home / "plain", self.system)
         self.refuse(self.prefix("unknown", 5), "--wine")
         self.refuse(self.home / "nothing", "There is no")
-        self.refuse(self.home / "usr", "not a Wine prefix")
+        self.refuse(self.home / "usr", "no Wine prefix")
         shutil.rmtree(self.home / "GE-Proton")
         self.refuse(self.home / "steam", "is gone")
+
+    def test_directory_with_a_prefix_in_it(self):
+        proton = self.build("GE-Proton", 11, proton=True)
+        self.write("disk/GOG Games/One/game.exe")
+        self.prefix("disk/GOG Games/One/my prefix", 11, proton)
+        self.check(self.home / "disk/GOG Games/One", self.home / "disk/GOG Games/One/my prefix/pfx", proton)
+        self.check(self.home / "disk", self.home / "disk/GOG Games/One/my prefix/pfx", proton)
+        self.prefix("disk/GOG Games/Two/wine", 1000)
+        self.check(self.home / "disk/GOG Games/Two", self.home / "disk/GOG Games/Two/wine", self.system)
+        self.refuse(self.home / "disk", "several prefixes", self.home / "disk/GOG Games/One/my prefix",
+                    self.home / "disk/GOG Games/Two/wine")
+        self.write("disk/Three/game.exe")
+        self.refuse(self.home / "disk/Three", "no Wine prefix", "start it once")
+        # What a launcher knows about it still counts.
+        wine = self.build("tools/wine-ge", 12)
+        self.heroic("abc", "Epic Game", self.prefix("disk/Four/deeper/pfx", 5), wine)
+        self.check(self.home / "disk/Four", self.home / "disk/Four/deeper/pfx", wine)
+
+    def test_manual(self):
+        """The name of a directory, even if a game is called that too."""
+        self.heroic("abc", "Fallout", self.prefix("p/launcher", 1000), self.system)
+        there = self.prefix("Fallout/prefix with spaces", 1000)
+        before = os.getcwd()
+        os.chdir(self.home)
+        self.addCleanup(os.chdir, before)
+        for line, path in (("Fallout", self.home / "p/launcher"), ("--manual Fallout", there),
+                           ("Fallout --manual", there), ("--manual ~/Fallout", there),
+                           ("--manual Fallout/prefix with spaces", there),
+                           (f"--wine {self.system} --manual Fallout", there),
+                           (f"--manual Fallout --wine {self.system}", there)):
+            with mock.patch.object(sys, "argv", ["vigemtux", "status", *line.split()]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(vigemtux.main(), 0)
+            self.assertIn(f"prefix: {path}\n", output.getvalue(), line)
+            self.assertIn(f"wine:   {self.system}\n", output.getvalue(), line)
+        for line in ("install --manual", "list --manual Fallout"):
+            with mock.patch.object(sys, "argv", ["vigemtux", *line.split()]), \
+                    self.assertRaisesRegex(vigemtux.Problem, "Which folder"):
+                vigemtux.main()
 
     def test_wine_program(self):
         proton = self.build("GE-Proton", 11, proton=True)

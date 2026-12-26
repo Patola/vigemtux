@@ -58,10 +58,10 @@ echo "{\"abc\": {\"winePrefix\": \"$directory\", \"wineVersion\": {\"bin\": \"$p
     > "$work/home/.config/heroic/GamesConfig/abc.json"
 echo '{"library": [{"app_name": "abc", "title": "The Test Game"}]}' \
     > "$work/home/.config/heroic/store_cache/legendary_library.json"
-installer() { run "$1" env HOME="$work/home" "${VIGEMTUX:-$here/dist/vigemtux}" "$2" test game; }
+installer() { run "$1" env HOME="$work/home" "${VIGEMTUX:-$here/dist/vigemtux}" "${@:2}"; }
 cp -a "$work/a" "$work/b"
 
-installer "install" install
+installer "install" install test game
 # On its own and right after the start, when real devices have low numbers too.
 in_prefix "Raw Input next to real devices" "$wine" "$here/build/driver-test-64.exe" raw-input
 for bits in 64 32; do
@@ -75,8 +75,9 @@ if [ -n "${VIGEMCLIENT:-}" ]; then
     in_prefix "real ViGEmClient.dll" "$wine" "$here/build/client-test-64.exe" "Z:${VIGEMCLIENT//\//\\}"
 fi
 in_prefix "nothing for Wine to clean up" "$here/tests/check-records.sh" "$wine" "$here/dist"
-installer "install over an old one" install
-installer "uninstall" uninstall
+# Like for a game that no launcher knows.
+installer "install over an old one, by the folder" install --manual "$work/a" --wine "$program"
+installer "uninstall" uninstall test game
 
 # Start Wine as often in the other prefix, so that only our own traces differ.
 PREFIX=$work/b/pfx WINEPREFIX=$work/b/pfx run "the same prefix without the driver" "$wine" cmd /c exit

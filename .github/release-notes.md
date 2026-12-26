@@ -1,8 +1,16 @@
 vigemtux is a stand-in for the ViGEmBus driver that works in Wine and Proton. With it, Windows mods that make a virtual Xbox 360 or DualShock 4 controller also work on Linux. It needs no root, and it changes nothing outside the prefix of the game you install it for.
 
-New in this version: **packages for Arch, Debian, Ubuntu, Fedora and openSUSE.** The driver is the same as in 0.2, so there is no need to install it again for games that have that one.
+**See it in action:** [MOUSE: P.I. For Hire in VR](https://youtu.be/hBZJfhKww8A), on Arch Linux with a Steam Frame.
 
-If you come from 0.1: since 0.2, vigemtux also finds games from Heroic (Epic, GOG and Amazon), Legendary, Rare, Lutris, Bottles, Faugus and umu, takes the name of a game in place of its number, and works with Wine after 11.0.
+New in this version: **`--manual` installs it for a game in any folder**, for example one from GOG that you set up yourself, without a launcher:
+
+```sh
+vigemtux install --manual ~/Games/some-game
+```
+
+The folder can be the game's Wine prefix, or one that has the prefix in it. The README tells [how to find the prefix](https://github.com/Patola/vigemtux/blob/v@VERSION@/README.md#any-other-game) if you don't know where it is.
+
+The driver is the same as in 0.2 and 0.3, so there is no need to install it again for games that have one of those. Version 0.1 doesn't work with Wine after 11.0.
 
 ## Install
 
@@ -29,7 +37,7 @@ Then install the driver for each game that needs it, without `sudo`:
 
    It checks itself at the end and says "Done" if a pad works. If not, it takes everything out again.
 
-If it doesn't find the game, give the path of its prefix instead. `vigemtux list` shows all games it can find.
+`vigemtux list` shows all games it can find: those in Steam, Heroic (Epic, GOG and Amazon), Legendary, Rare, Lutris, Bottles, Faugus and umu. For any other game, use `--manual` with a folder.
 
 ## Use
 

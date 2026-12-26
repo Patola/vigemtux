@@ -11,9 +11,11 @@ GAME is one of these. Close the game first.
   the name, or a part of it    of a game in Steam, Heroic (Epic, GOG, Amazon),
                                Legendary, Rare, Lutris, Bottles, Faugus or umu
   the ID that "list" shows     in Steam, that is the app ID
-  the path of its prefix       for any other game: the folder with drive_c in it
+  --manual FOLDER              for any other game: its Wine prefix (the folder with
+                               drive_c in it), or a folder with the prefix in it
 
-  --wine FILE    the wine program to use, if vigemtux can't tell
+  --wine FILE    the wine program to use, if vigemtux can't tell. Also takes the
+                 folder of a Wine or Proton build
 
 SPDX-License-Identifier: BSD-3-Clause
 """
@@ -29,7 +31,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import launchers  # noqa: E402, the file next to this one
 
-VERSION = "0.3"
+VERSION = "0.4"
 HERE = Path(__file__).resolve().parent
 DRIVER = Path("drive_c/windows/system32/drivers/ViGEmBus.sys")
 MARKER = b"vigemtux"
@@ -58,6 +60,19 @@ def has_two(directory):
     return is_prefix(directory) and is_prefix(directory / "pfx") and not same(directory, directory / "pfx")
 
 
+def prefixes_below(directory, depth=4):
+    """Prefixes somewhere in this directory. For Proton, those are the directories with pfx in them."""
+    found = []
+    for path, names, _ in os.walk(directory):
+        path = Path(path)
+        if is_prefix(path) or is_prefix(path / "pfx"):
+            found.append(path)
+            names.clear()
+        elif len(path.relative_to(directory).parts) >= depth:
+            names.clear()
+    return sorted(found)
+
+
 class Prefix:
     def __init__(self, path, name, compat=None, games=(), appid=None):
         self.path = path            # the directory with drive_c in it
@@ -67,9 +82,9 @@ class Prefix:
         self.appid = appid          # in Steam
 
     @classmethod
-    def find(cls, text, wine=None):
+    def find(cls, text, wine=None, manual=False):
         path = Path(text).expanduser()
-        if "/" in text or text.startswith("~") or is_prefix(path) or is_prefix(path / "pfx"):
+        if manual or "/" in text or text.startswith("~") or is_prefix(path) or is_prefix(path / "pfx"):
             return cls.find_path(path.resolve(), wine)
         if text.isdigit() and (prefix := cls.find_app(text)):
             return prefix
@@ -77,7 +92,7 @@ class Prefix:
 
     @classmethod
     def find_path(cls, path, wine=None):
-        """From the path of a prefix, or of something inside it."""
+        """From the path of a prefix, of something inside it, or of a directory with one in it."""
         if not path.exists():
             raise Problem(f"There is no {path}.")
         for directory in (path, *path.parents):
@@ -86,9 +101,18 @@ class Prefix:
             if directory != path and has_two(directory):
                 return cls(directory, str(directory), None, known(directory, False))
             if is_prefix(directory) or is_prefix(directory / "pfx"):
-                return cls.inside(directory, str(directory), known(directory), wine)
-        raise Problem(f"{path} is not a Wine prefix: it has no system.reg.\n"
-                      "The prefix is the folder with drive_c in it, not the one with the game.")
+                games = known(directory) or ([] if has_two(directory) else known(directory / "pfx"))
+                return cls.inside(directory, str(directory), games, wine)
+        found = prefixes_below(path)
+        if len(found) > 1:
+            paths = "\n  ".join(map(str, found))
+            raise Problem(f"There are several prefixes in {path}. Give the path of the right one:\n  {paths}")
+        if found:
+            return cls.find_path(found[0], wine)
+        raise Problem(f"There is no Wine prefix in {path}.\n"
+                      "The prefix is the folder with drive_c in it. If the game is new, start it once, close\n"
+                      "it, and try again. Many launchers keep the prefix apart from the game. How to find it:\n"
+                      "https://github.com/Patola/vigemtux#any-other-game")
 
     @classmethod
     def inside(cls, directory, name, games, wine=None, appid=None):
@@ -128,7 +152,7 @@ class Prefix:
         if not found:
             raise Problem(f"No launcher here has a game \"{text}\" with a prefix. If it is new, start it once,\n"
                           "close it, and try again. \"vigemtux list\" shows all games it can find. For any\n"
-                          "other game, give the path of its prefix: the folder with drive_c in it.")
+                          "other game, give the folder with its prefix: vigemtux install --manual FOLDER")
         if len({(game.directory.resolve(), game.wine, game.proton) for game in found}) > 1:
             raise Problem(f"Several games match \"{text}\". Give the full name, the ID, or the path of the prefix:\n"
                           + table(found, paths=True))
@@ -153,7 +177,8 @@ class Prefix:
         if len(configured) == 1:
             return configured[0]
         raise Problem(f"Can't tell which Wine {self.path} belongs to.\n"
-                      "Give the wine program that runs the game, for example: --wine /usr/bin/wine")
+                      "Add the wine program that runs the game, or the folder of its Wine or Proton build.\n"
+                      "For example: --wine /usr/bin/wine")
 
     def was_made_by(self, wine):
         """Wine notes down the date of the file it set the prefix up with."""
@@ -370,9 +395,9 @@ def describe(prefix):
     return "vigemtux is installed" + ("" if prefix.is_current() else ", in another version than this one")
 
 
-def status(game, wine):
+def status(game, wine, manual=False):
     if game:
-        prefix = Prefix.find(game, wine)
+        prefix = Prefix.find(game, wine, manual)
         print(f"{prefix.name}: {describe(prefix)}")
         print(f"  prefix: {prefix.path}")
         try:
@@ -413,23 +438,27 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
     parser.add_argument("action", choices=("install", "uninstall", "status", "list"), help=argparse.SUPPRESS)
     parser.add_argument("game", nargs="*", help=argparse.SUPPRESS)
+    parser.add_argument("--manual", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--wine", help=argparse.SUPPRESS)
     parser.add_argument("--version", action="version", version=VERSION, help=argparse.SUPPRESS)
-    arguments = parser.parse_args()
+    arguments = parser.parse_intermixed_args()     # options may also come before the game
     game = " ".join(arguments.game)
     wine = launchers.wine_program(arguments.wine)
     if arguments.wine and not wine:
         raise Problem(f"There is no wine program at {arguments.wine}.")
 
+    if arguments.manual and (not game or arguments.action == "list"):
+        raise Problem("Which folder? For example: vigemtux install --manual ~/Games/some-game")
+
     if arguments.action == "status":
-        return status(game, wine)
+        return status(game, wine, arguments.manual)
     if arguments.action == "list":
         return show_list(game)
     if not game:
         raise Problem(f"Which game? For example: vigemtux {arguments.action} \"playable archive\"")
     if os.getuid() == 0:
         raise Problem("Don't run this as root: the prefix belongs to you.")
-    prefix = Prefix.find(game, wine)
+    prefix = Prefix.find(game, wine, arguments.manual)
     check_before_change(prefix)
     return (install if arguments.action == "install" else uninstall)(prefix, Wine(prefix, wine or prefix.wine()))
 
