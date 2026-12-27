@@ -1,6 +1,6 @@
 vigemtux is a stand-in for the ViGEmBus driver that works in Wine and Proton. With it, Windows mods that make a virtual Xbox 360 or DualShock 4 controller also work on Linux. It needs no root, and it changes nothing outside the prefix of the game you install it for.
 
-**See it in action:** [MOUSE: P.I. For Hire in VR](https://youtu.be/hBZJfhKww8A), on Arch Linux with a Steam Frame.
+**See it in action:** [MOUSE: P.I. For Hire in VR](https://youtu.be/hBZJfhKww8A), on Arch Linux with a Steam Frame, and [Resident Evil Requiem in VR](https://youtu.be/U-Ccv1crkUc), on CachyOS with a PlayStation VR2, by André Luis.
 
 New in this version: **`--manual` installs it for a game in any folder**, for example one from GOG that you set up yourself, without a launcher:
 
@@ -55,7 +55,7 @@ If the game listens to the wrong controller, turn off Steam Input for it: in the
 
 - The program that makes the pad and the game have to run in the same prefix. Mods inside a game do. DS4Windows for native Linux games does not work.
 - The automated tests pass on Proton 11.0, Proton Renegade 11.0, and Wine 11.23 without Proton.
-- Two real games have been played with it so far, both from Steam, with VR mods, on Proton 11.0: MOUSE: P.I. For Hire and Playable Archive. No game from another launcher has been played with it yet, and the DualShock 4 pad has not been tried with a real game.
+- Three real games are known to work with it so far, all with VR mods: MOUSE: P.I. For Hire, Resident Evil Requiem and Playable Archive. We don't know yet of a game from another launcher than Steam, or of one that uses the DualShock 4 pad.
 - 32-bit prefixes don't work. 32-bit games in the 64-bit prefixes that Proton makes do.
 - vigemtux isn't connected with ViGEmBus or its authors. Please don't report problems with it there.
 

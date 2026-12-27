@@ -11,7 +11,8 @@ game sees a controller. The programs don't have to be changed.
 [![Watch the video: MOUSE: P.I. For Hire in VR with vigemtux](docs/mouse-in-vr.webp)](https://youtu.be/hBZJfhKww8A)
 
 *[Video](https://youtu.be/hBZJfhKww8A): MOUSE: P.I. For Hire with its VR mod, on Arch Linux
-with a Steam Frame. The mod needs ViGEmBus, and vigemtux takes its place.*
+with a Steam Frame. The mod needs ViGEmBus, and vigemtux takes its place. There
+are [more games](#games-it-has-worked-with) below.*
 
 It is a new program, not a port. The driver runs inside Wine only, needs no root
 and changes nothing outside the prefix of the one game you install it for. (A
@@ -45,17 +46,28 @@ game in another prefix, does not work and is not planned.
 | Audio of the DualShock 4 | is missing, as in ViGEmBus |
 
 "Works" means that the automated tests check it. They cover the driver and the
-original `ViGEmClient.dll`, not real games. These have been played with it so far,
-both from Steam, with a VR mod, on Proton 11.0:
-
-- MOUSE: P.I. For Hire, with a Steam Frame (SteamVR), see the
-  [video](https://youtu.be/hBZJfhKww8A)
-- Playable Archive, with a Steam Frame (SteamVR) and a Meta Quest 3 (WiVRn)
+original `ViGEmClient.dll`, not real games. Those are in the
+[next section](#games-it-has-worked-with).
 
 This version passed all of the tests with Proton 11.0, Proton Renegade 11.0, and
 Wine 11.23 without Proton. Builds before the first release also passed with
 Proton 10.0, 9.0 and Hotfix, GE-Proton 11-14, 10-34, 9-26 and 8-32, and
 proton-cachyos 11.0. Version 0.1 doesn't work with Wine after 11.0.
+
+## Games it has worked with
+
+Click a picture to watch the video.
+
+| MOUSE: P.I. For Hire | Resident Evil Requiem |
+| --- | --- |
+| [<img src="docs/mouse-in-vr.webp" width="400" alt="Video of MOUSE: P.I. For Hire">](https://youtu.be/hBZJfhKww8A) | [<img src="https://i.ytimg.com/vi/U-Ccv1crkUc/hq720.jpg" width="400" alt="Video of Resident Evil Requiem">](https://youtu.be/U-Ccv1crkUc) |
+| [VR mod by Astienth](https://github.com/Astienth/VR-Mods-Projects), with a Steam Frame (SteamVR) on Arch Linux, Proton 11.0 | VR mod, with a PlayStation VR2 on CachyOS. Played and filmed by [André Luis](https://www.youtube.com/@alwbanha) |
+
+It has also worked with **Playable Archive** with a VR mod, on Arch Linux and Proton
+11.0, with a Steam Frame (SteamVR) and a Meta Quest 3 (WiVRn).
+
+Does it work with your game too? [Tell us](https://github.com/Patola/vigemtux/issues)
+which game and mod it is, and what you played it on. Videos are welcome.
 
 ## Install
 
